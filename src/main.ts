@@ -1,3 +1,4 @@
+import { compareGear, weaponAdvice } from './camp.ts';
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, emptyProfile, mergeProfile, profileFromRun } from './achievements.ts';
 import { audioActive, audioSettings, backgroundAudio, configureAudio, playSound, setMusic, stopSounds, unlockAudio, preloadMusic } from './audio.ts';
 import {chapterBoss,chapterInfo} from './chapters.ts';
@@ -26,7 +27,8 @@ const art = (name: string) => embeddedArt?.[name] ?? new URL('art/' + name + '.w
 const find = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 1});
 const fmt = (x: number) => number.format(x);
-const powerText = (run: Run) => wavePower(run) * 100 < .1 ? 'below 0.1%' : fmt(wavePower(run) * 100) + '%';
+const ratioText = (power: number) => power * 100 < .1 ? 'below 0.1%' : fmt(power * 100) + '%';
+const powerText = (run: Run) => ratioText(wavePower(run));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const savedDate = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeStyle: 'short'});
 const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -264,7 +266,8 @@ function help(): void {
     <p><strong>Affinities and seals.</strong> Enemies may resist an element, be immune to it or take extra damage from a weakness.  Read the prompt above a protected foe. A seal ignores mismatched attacks even if you outlevel the enemy. Bosses change seals and weaknesses as their HP falls, up to five phases. The matching action is marked with !. Dangerous enemy attacks have a visible preparation time; Aegis can soften them. Some bosses heal or drain life, with limited total recovery. Save your mana for the right strike.</p>
     <p><strong>Survive the wave.</strong> Each wave has 31 foes and a boss. HP carries between fights. Mend spends its full MP cost whenever any HP is missing. It returns to steel at full HP or insufficient MP and stays off until selected again. Mend and level gains can restore HP. Falling returns you to the first encounter of the current wave with full HP and MP, and you keep XP, gold and gear.</p>
     <p><strong>Long fights.</strong> If your weapon is at least ${RETREAT_RANK_GAP} ranks behind, you can retreat from Options after ${RETREAT_SECONDS} seconds against the same enemy. You keep your rewards and visit camp before restarting the wave. Retreat ends both streaks and forfeits a clean wave. It does not earn fall achievements.</p>
-    <p><strong>The armory.</strong> Equip gear anytime in the left menu. The Shop and Workshop open only after a defeat, before you retry. Each wave opens a new gear rank. Some bosses drop relics. Marked foes and guardians award Arcane Essence on every victory, including repeated attempts. Spend it at the Workshop to learn spells or raise their level. Spells always cast at the highest level learned, up to level 10 without wave restrictions. Each successive upgrade costs more Essence and more MP per cast. The next wave begins with full HP and MP.</p>
+    <p><strong>Wave tactics.</strong> Seal positions and elements change between waves. Learn the order on a retry. From wave 5, one ordinary foe per wave is immune to an element. Look for its weakness. The creatures introduced every four waves share a fighting style across all their colors.</p>
+    <p><strong>The armory.</strong> In the Shop, green gains and red losses compare the item with your equipped gear. Weapon power affects both steel and offensive spells. Every purchase stays in your collection. Use Equip or turn on Auto-equip purchases. Equip gear anytime in the left menu. The Shop and Workshop open only after a defeat, before you retry. Each wave opens a new gear rank. Some bosses drop relics. Marked foes and guardians award Arcane Essence on every victory, including repeated attempts. Spend it at the Workshop to learn spells or raise their level. Spells always cast at the highest level learned, up to level 10 without wave restrictions. Each successive upgrade costs more Essence and more MP per cast. The next wave begins with full HP and MP.</p>
     ${screen === 'arena' ? '<button class="secondary wide" data-action="options">Back to options</button>' : ''}
   </div>`);
 }
@@ -422,6 +425,7 @@ function displayEncounter(): void {
     ? (trait.immune ? 'Immune to ' : 'Resists ') + ELEMENT_NAMES[trait.resists] + ' · Weak to ' + ELEMENT_NAMES[trait.weak]
     : '';
   find('enemy-kind').textContent = foe.boss ? 'WAVE GUARDIAN' : (availableEssence(r, foe) ? 'ESSENCE-BEARER' : foe.seals.length ? 'SEALED FOE' : foe.arcane ? 'ARCANE FOE' : 'ENCOUNTER');
+  if (foe.pattern) find('enemy-kind').textContent = (foe.seals.length ? 'SEALED · ' : '') + foe.pattern.toUpperCase();
   find('enemy-kind').classList.toggle('boss', foe.boss);
   const img = find<HTMLImageElement>('enemy');
   img.src = art(foe.art);
@@ -558,20 +562,56 @@ function outcome(): void {
   el.hidden = r.phase === 'fight' || r.phase === 'clear';
   el.className = 'outcome';
   if (el.hidden) { el.innerHTML = ''; return; }
-  const lost = r.phase === 'fallen';
-  el.innerHTML = `<div class="outcome-card" role="region" aria-label="Battle result">
-    <div class="outcome-mark">${icon('mark')}</div>
-    <p class="kicker">WAVE ${String(r.wave).padStart(2, '0')} / 32</p>
-    <h2>${r.retreated ? 'Back at Camp' : lost ? 'Oath Unbroken' : 'The Hollow Falls'}</h2>
-    <p>${r.retreated ? 'You withdrew at encounter ' + r.step + '. Your rewards are safe. Visit the shop before retrying wave ' + r.wave + '.' : lost ? 'You fell at encounter ' + r.step + '. Your XP, gold and gear carry over.' :
-      'All thirty-two waves are cleared. The oath is fulfilled.'}</p>
-    <button class="primary" data-action="resume-wave">${lost ? 'Retry Wave' : 'Replay Final Wave'} ${icon('next')}</button>
-    <button class="text-action" data-action="${lost ? 'visit-shop' : 'gear'}">${lost ? 'Shop &amp; Workshop' : 'Open Armory'}</button>
-    <button class="text-action exit-link" data-action="achievements">Achievements</button>
-    <button class="text-action exit-link" data-action="exit">Return to Title</button>
-  </div>`;
-  el.querySelector<HTMLElement>('.primary')?.focus({preventScroll: true});
+  renderCamp();
+  el.querySelector<HTMLElement>('[data-action="resume-wave"]')?.focus({preventScroll: true});
 }
+
+function campAdvice(r: Run): string {
+  const advice = weaponAdvice(r);
+  if (!advice) {
+    const foe = battle!.foe;
+    const seal = activeSeal(r, foe);
+    const counter = r.finalBlow && chapterCounter({...r, intent:r.finalBlow.move}, foe);
+    const magic = r.finalBlow && !['steel','heavy'].includes(r.finalBlow.move);
+    const tip = counter ? 'Interrupt ' + ENEMY_MOVES[r.finalBlow!.move].name + ' with ' + (counter === 'steel' ? 'steel' : SPELLS[counter].name) + '.' :
+      seal ? SEALS[seal].hint + ' to break the seal.' :
+      !r.finalBlow ? 'Review your gear before retrying.' :
+      magic ? 'Raise Magic defense against this spell.' : 'Raise Defense against physical hits.';
+    return `<strong>Weapon rank ${weaponRank(r)} · Full power</strong><span>${tip}</span>`;
+  }
+  const {gear, cost, owned} = advice;
+  const improvement = gear.tier > weaponRank(r)
+    ? `Power ${powerText(r)} → ${ratioText(compareGear(r, gear).power)}`
+    : 'Higher attack and magic attack';
+  const action = owned ? `<button class="compact" data-action="equip-owned" data-id="${gearId(gear)}">Equip</button>` :
+    `<span class="camp-cost">${cost > r.gold ? fmt(cost - r.gold) + ' gold short' : '◆ ' + fmt(cost)}</span>`;
+  return `<div><strong>${gearName(gear, r.hero)} · R${gear.tier}</strong>
+    <span>${owned ? 'Owned' : 'Shop'} · ${improvement}</span></div>${action}`;
+}
+
+function renderCamp(): void {
+  const r = current();
+  if (!canShop(r)) return;
+  const foe = battle!.foe, hit = r.finalBlow;
+  const cause = r.retreated ? 'You withdrew from battle.' : hit ?
+    `<b>${ENEMY_MOVES[hit.move].name}</b> · −${fmt(hit.damage)} HP` : 'You fell in battle.';
+  find('outcome').innerHTML = `<div class="outcome-card" role="region" aria-label="Recovery camp">
+    <p class="kicker">WAVE ${r.wave} · ENCOUNTER ${r.step} / 32</p>
+    <h2>${r.retreated ? 'Back at Camp' : 'Oath Unbroken'}</h2>
+    <div class="camp-foe"><img src="${art(foe.art)}" alt="" style="filter:hue-rotate(${foe.hue}deg)">
+      <div><strong>${foe.name}</strong><span>${cause}</span></div></div>
+    <p class="camp-kept">XP, gold, Essence and gear kept</p>
+    <div class="camp-advice">${campAdvice(r)}</div>
+    <div class="camp-links">
+      <button class="secondary" data-action="visit-shop"><strong>${icon('bag')} Shop</strong><span>◆ ${fmt(r.gold)} gold</span></button>
+      <button class="secondary" data-action="visit-workshop"><strong>${icon('book')} Workshop</strong><span>◆ ${fmt(r.essence)} Essence</span></button>
+    </div>
+    <button class="primary" data-action="resume-wave">Retry Wave ${r.wave} ${icon('next')}</button>
+    <div class="camp-exit"><button class="text-action" data-action="achievements">Achievements</button>
+    <button class="text-action" data-action="exit">Return to Title</button></div>
+  </div>`;
+}
+
 function reportAction(message: string): void {
   feedback = message;
   feedbackUntil = performance.now() + 2100;
@@ -812,7 +852,34 @@ function bonusText(gear: Gear): string {
     return '+' + statText(key, n) + ' ' + STAT_NAMES[key];
   }).join(' · ');
 }
-function gearView(): void {
+function shopItem(r: Run, slot: GearSlot): string {
+  const gear: Gear = {slot, tier:shopTier, relic:false};
+  const item = compareGear(r, gear);
+  const price = purchasePrice(r, gear), name = gearName(gear, r.hero);
+  const deltas = item.changes.map(({key, delta}) => {
+    const sign = delta > 0 ? '+' : '−';
+    const value = Math.abs(delta);
+    const change = value < .01 ? '&lt;0.01/s' : statText(key, value);
+    return `<span class="${delta > 0 ? 'gain' : 'loss'}">${sign}${change} ${STAT_NAMES[key]}</span>`;
+  });
+  if (slot === 'weapon' && item.power !== wavePower(r)) {
+    deltas.unshift(`<span class="${item.power > wavePower(r) ? 'gain' : 'loss'}">Power ${powerText(r)} → ${ratioText(item.power)}</span>`);
+  }
+  const button = item.equipped ? '<span class="worn">Equipped</span>' :
+    item.owned ? `<button class="compact" data-action="equip-owned" data-id="${gearId(gear)}" aria-label="Equip ${name}">Equip</button>` :
+    `<button class="compact" data-action="buy" data-id="${slot}" ${r.gold < price ? 'disabled' : ''} aria-label="Buy ${name} for ${price} gold">◆ ${fmt(price)}</button>`;
+  return `<div class="gear-row shop-item" data-slot="${slot}">
+    <div><small class="gear-kind">${GEAR_NAMES[slot]}${item.owned && !item.equipped ? ' · Owned' : ''}</small>
+      <strong>${name}</strong><small>${bonusText(gear)}</small>
+      ${item.equipped ? '' : '<small class="changes">' + (deltas.join(' · ') || 'No change') + '</small>'}
+    </div><div class="shop-price">${button}${!item.owned && r.gold < price ? '<small>' + fmt(price - r.gold) + ' short</small>' : ''}</div>
+  </div>`;
+}
+
+function gearView(message = ''): void {
+
+  const sheet = find<HTMLDialogElement>('sheet');
+  const previousScroll = message && sheet.open ? sheet.scrollTop : 0;
   const r = current(), s = stats(r);
   const shopOpen = canShop(r);
   if ((gearTab === 'shop' || gearTab === 'workshop') && !shopOpen) gearTab = 'stats';
@@ -851,16 +918,16 @@ function gearView(): void {
   } else {
     body = `<label class="auto-equip"><input type="checkbox" id="auto-equip" ${autoEquip ? 'checked' : ''}> Auto-equip purchases</label>
       <div class="sheet-caption"><label>GEAR RANK <select id="shop-rank">${Array.from({length: r.wave}, (_, i) => `<option ${shopTier === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label><span class="coin">◆ ${fmt(r.gold)} gold</span></div>
-      <div class="gear-list">${GEAR_SLOTS.map(g => {
-        const gear = {slot: g, tier: shopTier, relic: false};
-        const owned = r.inventory.some(item => gearId(item) === gearId(gear));
-        const price = purchasePrice(r, gear), name = gearName(gear, r.hero);
-        return `<div class="gear-row"><span><strong>${name}</strong><small>${bonusText(gear)}</small></span>
-          <button class="compact" data-action="buy" data-id="${g}" ${owned || r.gold < price ? 'disabled' : ''} aria-label="${owned ? name + ' owned' : 'Buy ' + name + ' for ' + price + ' gold'}">${owned ? 'Owned' : '◆ ' + fmt(price)}</button></div>`;
-      }).join('')}</div><p class="sheet-foot">Every purchase is added to your collection.</p>`;
+      <p class="compare-note">Changes vs. equipped gear</p>
+      <div class="gear-list">${GEAR_SLOTS.map(slot => shopItem(r, slot)).join('')}</div>
+      <p class="sheet-foot">Every purchase stays in your collection. Equip an owned item for free.</p>`;
   }
   openDialog('gear', 'The Armory', `<div class="gear-tabs" role="group" aria-label="Armory pages">${tabs.map(([id, name]) =>
-    `<button data-action="gear-tab" data-id="${id}" aria-pressed="${gearTab === id}" ${(id === 'shop' || id === 'workshop') && !shopOpen ? 'disabled' : ''}>${name}</button>`).join('')}</div>${shopOpen ? '' : '<p class="shop-note">The Shop and Workshop open after a defeat, before you retry.</p>'}${body}`, shopOpen ? 'RECOVERY CAMP' : 'EQUIPMENT');
+    `<button data-action="gear-tab" data-id="${id}" aria-pressed="${gearTab === id}" ${(id === 'shop' || id === 'workshop') && !shopOpen ? 'disabled' : ''}>${name}</button>`).join('')}</div>${shopOpen ? '' : '<p class="shop-note">The Shop and Workshop open after a defeat, before you retry.</p>'}${message ? '<div class="camp-message" role="status">' + escapeHtml(message) + '</div>' : ''}${body}`, shopOpen ? 'RECOVERY CAMP' : 'EQUIPMENT');
+  if (shopOpen && (gearTab === 'shop' || gearTab === 'workshop')) {
+    sheet.querySelector('.sheet-inner')?.classList.add('camp-store');
+    sheet.scrollTop = previousScroll;
+  }
 }
 let journalIndex = 0;
 let journalFromOptions = false;
@@ -1152,6 +1219,7 @@ app.addEventListener('change', event => {
     battle.refresh();
     save();
     updateHud();
+    renderCamp();
     const key = input.dataset.equip;
     gearView();
     document.querySelector<HTMLSelectElement>('select[data-equip="' + key + '"]')?.focus();
@@ -1236,9 +1304,10 @@ app.addEventListener('click', event => {
       break;
     }
     case 'achievements': achievements(); break;
+    case 'visit-workshop':
     case 'visit-shop':
     case 'gear':
-      gearTab = action === 'visit-shop' && canShop(current()) ? 'shop' : 'stats';
+      gearTab = action === 'gear' || !canShop(current()) ? 'stats' : action === 'visit-shop' ? 'shop' : 'workshop';
       shopTier = current().wave;
       gearView();
       break;
@@ -1252,10 +1321,23 @@ app.addEventListener('click', event => {
       const spell = id as SpellId;
       if (buySpell(current(), spell)) {
         save();
-        gearView();
-        toast(spellLabel(current(), spell));
+        renderCamp();
+        gearView(spellLabel(current(), spell));
         notifyAchievements();
       }
+      break;
+    }
+    case 'equip-owned': {
+      const r = current();
+      const item = r.inventory.find(gear => gearId(gear) === id);
+      if (!canShop(r) || !item) break;
+      equipGear(r, item, item.slot);
+      battle!.refresh();
+      save();
+      updateHud();
+      renderCamp();
+      if (dialogKind === 'gear') gearView('Equipped ' + gearName(item, r.hero));
+      else find('outcome').querySelector<HTMLElement>('[data-action="visit-shop"]')?.focus({preventScroll:true});
       break;
     }
     case 'buy': {
@@ -1267,8 +1349,8 @@ app.addEventListener('click', event => {
         }
         save();
         updateHud();
-        gearView();
-        toast((autoEquip ? 'Equipped ' : 'Purchased ') + gearName(gear, current().hero) + '.');
+        renderCamp();
+        gearView((autoEquip ? 'Equipped ' : 'Purchased ') + gearName(gear, current().hero));
         notifyAchievements();
       }
       break;

@@ -185,14 +185,34 @@ h1, h2, p, figure, dl, dd { margin: 0; }
 .spell-caret { padding: 0; border: 1px solid var(--line); border-left: 0; background: #131b15f7; color: var(--gold); font-size: 21px; }
 .spell-caret:hover { background: #2c3024; }
 
-.outcome { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; padding: 16px; background: #0c130fd6; }
-.outcome-card { width: min(100%, 390px); padding: 20px; border: 1px solid #c2a47182; background: radial-gradient(ellipse at top, #2d3024, #141a14 85%); text-align: center; box-shadow: 0 15px 90px #070a08; }
-.outcome-mark { color: var(--gold); margin: 0 auto 10px; }
-.outcome-mark svg { width: 44px; height: 44px; stroke-width: .8; }
-.outcome h2 { font: normal clamp(32px, 9vw, 49px)/1.05 var(--serif); margin: 6px 0 9px; }
-.outcome p:not(.kicker) { color: var(--muted); line-height: 1.4; margin-bottom: 14px; font-size: 14px; }
+.outcome { position: absolute; z-index: 4; inset: 0; display: flex; padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); background: #070e0cda; overflow-y: auto; }
+.outcome-card { width: min(100%, 390px); margin: auto; padding: 21px 18px 8px; border: 1px solid #c2a47182; background: radial-gradient(ellipse at top, #353327, #131c16 75%); text-align: center; box-shadow: 0 15px 90px #070a08; }
+.outcome h2 { font: normal clamp(30px, 8.6vw, 42px)/1.08 var(--serif); color: #ffedcb; margin: 7px 0 14px; }
+.camp-foe { display: flex; align-items: center; text-align: left; gap: 12px; border-block: 1px solid var(--line); padding-block: 6px; }
+.camp-foe img { width: 65px; height: 65px; object-fit: contain; background: radial-gradient(ellipse, #dfbf8333, transparent 70%); }
+.camp-foe strong { font: 18px/1.1 var(--serif); }
+.camp-foe span, .camp-advice span, .camp-links span { display: block; font-size: 12px; margin-top: 4px; line-height: 1.35; }
+.camp-foe span { color: #f3bc9e; }
+.camp-kept { font-size: 12px; color: #c0cdb8; margin: 10px 0; }
+.camp-advice { display: grid; gap: 4px; padding: 10px; text-align: left; background: #090f0b80; border-left: 2px solid #e6c07b; font-size: 13px; }
+.camp-advice:has(> div) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.camp-advice span { color: #d3c7b1; margin: 2px 0 0; }
+.camp-advice .camp-cost { color: var(--gold); max-width: 70px; text-align: right; }
+.camp-links { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 12px 0 8px; }
+.camp-links .secondary { display: block; text-align: center; font-size: 14px; padding: 10px 2px; min-height: 60px; border-color: #b19d6566; }
+.camp-links svg { color: var(--gold); width: 16px; height: 16px; margin-right: 2px; }
+.camp-links span { color: var(--gold); font-weight: 500; }
+.camp-links button:last-child span, .camp-links button:last-child svg { color: #dac2ff; }
 .outcome .primary { width: 100%; }
-.outcome .exit-link { margin-left: 16px; }
+.camp-exit { display: flex; justify-content: space-around; font-size: 13px; }
+@media (max-height: 510px) {
+  .outcome-card { padding: 12px 12px 0; }
+  .outcome h2 { margin: 4px 0 8px; font-size: 28px; }
+  .camp-foe img { width: 48px; height: 48px; }
+  .camp-kept, .camp-links { margin-block: 7px; }
+  .camp-advice { padding: 7px; }
+  .camp-links .secondary { padding: 5px 2px; min-height: 50px; }
+}
 
 .sheet { padding: 0; background: linear-gradient(150deg, #262d24, #151b16 65%); color: var(--paper); border: 1px solid #d4b58078; width: min(calc(100% - 20px), 500px); max-width: none; max-height: min(92dvh, 660px); margin: auto auto max(10px, env(safe-area-inset-bottom)); overflow: auto; box-shadow: 0 15px 80px #050705b7; }
 .sheet::backdrop { background: #080d0ac9; }
@@ -504,3 +524,31 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .combat-button { min-height: 48px; }
   .arena { padding-block: max(3px, env(safe-area-inset-top)) max(5px, env(safe-area-inset-bottom)); }
 }
+
+.compare-note, .camp-message { font-size: 12px; line-height: 1.4; margin: 6px 0; color: #d3ccba; }
+.camp-message { color: #b9efcc; }
+.shop-item { padding-block: 9px; gap: 8px; }
+.shop-item strong { font-size: 13px; line-height: 1.25; }
+.shop-item .gear-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; margin: 0 0 4px; color: var(--gold); }
+.shop-item .changes { border-top: 1px solid #ccb68421; margin-top: 6px; padding-top: 5px; line-height: 1.45; }
+.gain { color: #9ee7bf; }
+.loss, .shop-price small { color: #ffa78f; }
+.shop-price { text-align: right; }
+.shop-price .compact, .camp-advice .compact { min-height: 44px; font-size: 12px; }
+.shop-price .compact:disabled { opacity: .73; }
+.shop-price .worn { font-size: 12px; color: #ace6cc; }
+#shop-rank { min-height: 40px; }
+@media (max-width: 360px) {
+  .gear-tabs { gap: 3px; }
+  .gear-tabs button { font-size: 11px; }
+  .camp-links .secondary { font-size: 13px; }
+  .camp-foe strong { font-size: 17px; }
+}
+/* Keep a way back to camp when comparing the last pieces on a phone. */
+.camp-store header {
+  position: sticky; top: 0; z-index: 1;
+  padding: 9px 0; margin-top: -14px; margin-bottom: 5px;
+  background: #20251e; box-shadow: 0 1px 0 var(--line);
+}
+.camp-store .gear-row { scroll-margin-block: 84px 10px; }
+.camp-store .gear-row .compact { min-height: 44px; }

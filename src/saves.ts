@@ -61,6 +61,14 @@ export function decode(text: string): Save | null {
     // Additive fields for existing v10 adventures and earlier backups.
     if (r.encounterSeconds === undefined) r.encounterSeconds = 0;
     if (r.retreated === undefined) r.retreated = false;
+    // A changed elite or family may have fewer HP or seals. Finish the saved
+    // opponent on the previous rules, even across repeated saves or exports.
+    if (r.legacyEncounter === undefined) r.legacyEncounter = r.step < ENCOUNTER_COUNT;
+    if (typeof r.legacyEncounter !== 'boolean') return null;
+    if (r.finalBlow === undefined) r.finalBlow = null;
+    if (r.finalBlow !== null && (r.phase !== 'fallen' || r.retreated ||
+        typeof r.finalBlow.move !== 'string' || !Object.hasOwn(ENEMY_MOVES, r.finalBlow.move) ||
+        String(r.finalBlow.move) === 'mend' || !numeric(r.finalBlow.damage, 1, Number.MAX_SAFE_INTEGER, true))) return null;
     if (!numeric(r.encounterSeconds, 0, Number.MAX_SAFE_INTEGER) || typeof r.retreated !== 'boolean' ||
         (r.retreated && r.phase !== 'fallen')) return null;
     if(raw.version<8) {
@@ -115,7 +123,7 @@ export function decode(text: string): Save | null {
       r.essenceClaims.length > WAVE_COUNT * 4 || !r.spellRanks || typeof r.spellRanks !== 'object' ||
       Array.isArray(r.spellRanks) || !numeric(r.ward, 0, 8, true) || !numeric(r.wardRank, 1, 10, true) ||
       !numeric(r.enemyTurns, 0, Number.MAX_SAFE_INTEGER, true) || !numeric(r.enemyHeals, 0, 2, true) ||
-      !numeric(r.enemyRecovery, 0, Math.floor(encounter(r.wave, r.step).hp * .18), true) ||
+      !numeric(r.enemyRecovery, 0, Math.floor(encounter(r.wave, r.step, r.legacyEncounter).hp * .18), true) ||
       !(r.intent === null || Object.hasOwn(ENEMY_MOVES, r.intent)) || !numeric(r.castWait, 0, chapterBoss(r.wave,r.step)?3.600001:2.400001) ||
       !numeric(r.castDelay, 0, .600001) || (r.intent === null && r.castWait > 0)) return null;
     const claims = new Set<number>();
@@ -185,7 +193,7 @@ export function decode(text: string): Save | null {
       if (typeof id !== 'string' || !id.startsWith(slot + ':') || !gearIds.has(id)) return null;
     }
     if (clock.gearFreeAttempt && Object.keys(r.equipped).length) return null;
-    const foe = encounter(r.wave, r.step);
+    const foe = encounter(r.wave, r.step, r.legacyEncounter);
     const values = stats(r);
     if (!numeric(r.hp, 0, values.hp) || !numeric(r.mp, 0, values.mp) || !numeric(r.foeHp, 0, foe.hp, true) ||
       !numeric(r.broken, 0, foe.seals.length, true)) return null;

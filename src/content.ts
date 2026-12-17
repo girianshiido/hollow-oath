@@ -148,39 +148,111 @@ function newcomer(wave: number, step: number) {
   // Introduce the latest creature at the first sighting, then rotate through earlier arrivals.
   const index = position === 0 || encore || unlocked === 1 ? unlocked - 1 : (wave + position - 1) % (unlocked - 1);
   const palette = (wave - (index + 1) * 4 + position) % NEWCOMER_PALETTES.length;
-  return {name: NEWCOMERS[index]![palette]!, art: 'newcomer-' + (index + 1), hue: NEWCOMER_PALETTES[palette]!};
+  return {index, name: NEWCOMERS[index]![palette]!, art: 'newcomer-' + (index + 1), hue: NEWCOMER_PALETTES[palette]!};
 }
 
 const ASPECTS = ['Gloam', 'Cinder', 'Rime', 'Viridian', 'Astral', 'Sable', 'Ivory', 'Blood'];
 const REGULAR_SEALS: Strike[] = ['ember', 'rime', 'storm', 'steel'];
+// Keep encounter positions deterministic across retries. Marked foes and bosses keep
+// their own rewards. Later waves each feature all four actions, in a different order.
+function patrol(...checks: [number, Strike][]) {
+  return new Map(checks);
+}
+const PATROLS = [
+  patrol([24, 'ember']),
+  patrol([8, 'rime'], [16, 'steel'], [24, 'storm']),
+  patrol([6, 'storm'], [14, 'rime'], [25, 'ember']),
+  patrol([9, 'steel'], [18, 'ember'], [26, 'rime']),
+  patrol([4, 'rime'], [13, 'ember'], [22, 'steel']),
+  patrol([10, 'storm'], [16, 'steel'], [28, 'ember']),
+  patrol([6, 'rime'], [20, 'storm'], [26, 'steel']),
+  patrol([8, 'storm'], [14, 'ember'], [30, 'steel']),
+  patrol([4, 'steel'], [10, 'storm'], [15, 'rime'], [21, 'ember'], [28, 'storm']),
+  patrol([6, 'ember'], [11, 'rime'], [16, 'storm'], [24, 'steel'], [29, 'ember']),
+  patrol([8, 'storm'], [12, 'ember'], [17, 'rime'], [23, 'steel'], [30, 'rime']),
+  patrol([4, 'steel'], [10, 'ember'], [18, 'rime'], [22, 'storm'], [28, 'steel']),
+  patrol([6, 'storm'], [11, 'ember'], [15, 'steel'], [22, 'rime'], [29, 'storm']),
+  patrol([8, 'steel'], [12, 'rime'], [16, 'ember'], [21, 'storm'], [30, 'rime']),
+  patrol([4, 'ember'], [9, 'steel'], [17, 'storm'], [24, 'rime'], [29, 'steel']),
+  patrol([6, 'rime'], [11, 'storm'], [18, 'steel'], [23, 'rime'], [30, 'ember']),
+  patrol([8, 'steel'], [12, 'storm'], [15, 'rime'], [23, 'storm'], [28, 'ember']),
+  patrol([4, 'ember'], [10, 'rime'], [16, 'storm'], [22, 'ember'], [29, 'steel']),
+  patrol([6, 'steel'], [11, 'storm'], [17, 'ember'], [21, 'rime'], [30, 'steel']),
+  patrol([8, 'ember'], [13, 'storm'], [18, 'rime'], [24, 'steel'], [28, 'storm']),
+  patrol([4, 'rime'], [10, 'ember'], [15, 'storm'], [24, 'steel'], [30, 'ember']),
+  patrol([6, 'storm'], [11, 'rime'], [16, 'ember'], [23, 'steel'], [28, 'storm']),
+  patrol([8, 'ember'], [12, 'steel'], [17, 'storm'], [22, 'steel'], [29, 'rime']),
+  patrol([4, 'rime'], [10, 'storm'], [18, 'ember'], [21, 'steel'], [30, 'rime']),
+  patrol([6, 'ember'], [11, 'storm'], [15, 'rime'], [21, 'steel'], [28, 'ember']),
+  patrol([8, 'rime'], [12, 'steel'], [16, 'storm'], [24, 'ember'], [29, 'steel']),
+  patrol([4, 'storm'], [10, 'rime'], [17, 'ember'], [23, 'steel'], [28, 'rime']),
+  patrol([6, 'steel'], [11, 'rime'], [18, 'ember'], [22, 'storm'], [29, 'steel']),
+  patrol([8, 'rime'], [12, 'ember'], [15, 'steel'], [22, 'storm'], [30, 'ember']),
+  patrol([4, 'storm'], [10, 'steel'], [16, 'ember'], [21, 'rime'], [28, 'storm']),
+  patrol([6, 'rime'], [11, 'steel'], [17, 'storm'], [24, 'ember'], [29, 'rime']),
+  patrol([8, 'storm'], [12, 'ember'], [18, 'steel'], [23, 'rime'], [30, 'ember']),
+];
+// Rotate the location and element independently. Avoid both seal checks and
+// the eight newcomers, whose weaknesses should remain learnable by sight.
+const IMMUNITY_STEPS = [7, 14, 20, 26, 10, 19, 25, 16, 27, 8, 22, 13];
+const PLANS = PATROLS.map((seals, index) => {
+  const rotation = (index + 1) % IMMUNITY_STEPS.length;
+  const order = [...IMMUNITY_STEPS.slice(rotation), ...IMMUNITY_STEPS.slice(0, rotation)];
+  return {seals, immune: index < 4 ? 0 : order.find(step => !seals.has(step))};
+});
+
+interface HuntingStyle {
+  kind: 'guard' | 'swift' | 'hex';
+  moves: EnemyMove[];
+  resists: Strike;
+  weak: Strike;
+  pattern: string;
+}
+// Palettes share a fighting style. The short label makes it possible to learn
+// a creature's next move without introducing another combat menu.
+const STYLES: HuntingStyle[] = [
+  {kind:'hex', moves:['ember','steel','ember'], resists:'ember', weak:'rime', pattern:'Hexflame'},
+  {kind:'swift', moves:['rime','steel','steel'], resists:'rime', weak:'ember', pattern:'Frost dive'},
+  {kind:'guard', moves:['steel','heavy','steel'], resists:'steel', weak:'storm', pattern:'Shell crush'},
+  {kind:'guard', moves:['steel','drain','heavy'], resists:'storm', weak:'rime', pattern:'Life drain'},
+  {kind:'hex', moves:['ember','mend','storm'], resists:'ember', weak:'steel', pattern:'Mends once'},
+  {kind:'swift', moves:['steel','steel','rime','steel'], resists:'rime', weak:'storm', pattern:'Rapid strikes'},
+  {kind:'hex', moves:['storm','rime','ember'], resists:'storm', weak:'steel', pattern:'Triad of spells'},
+  {kind:'guard', moves:['steel','heavy','storm','heavy'], resists:'steel', weak:'ember', pattern:'Heavy assault'}
+];
+
 export interface Enemy {
   name: string; hp: number; atk: number; def: number; res: number; spd: number;
   arcane: boolean; boss: boolean; chapter?: boolean; xp: number; gold: number; art: string;
-  moves: readonly EnemyMove[]; healLimit: number;
+  moves: readonly EnemyMove[]; healLimit: number; pattern?: string;
   hue: number; seals: readonly Strike[]; essence: number;
   affinity?: {resists: Strike; weak: Strike; immune: boolean};
 }
 
-export function encounter(wave: number, step: number): Enemy {
+export function encounter(wave: number, step: number, legacy = false): Enemy {
   const boss = step === ENCOUNTER_COUNT;
-  const elite = !boss && (wave >= 9 ? step % 6 === 0 : wave >= 2 ? step % 8 === 0 : step === 24);
+  const plan = PLANS[wave - 1]!;
+  const oldElite = wave >= 9 ? step % 6 === 0 : wave >= 2 ? step % 8 === 0 : step === 24;
+  const elite = !boss && (legacy ? oldElite : plan.seals.has(step));
   const [_, bossName, seal] = WAVES[wave - 1]!;
   const family = wave === 1 && step <= 12 ? step - 1 : ((wave - 1) * 7 + (step - 1) * 5 + Math.floor(step / 9)) % FAMILIES.length;
-  const [name, kind] = FAMILIES[family]!;
+  const [name, baseKind] = FAMILIES[family]!;
   const arrival = newcomer(wave, step);
+  const style = arrival && !legacy ? STYLES[arrival.index]! : undefined;
+  const kind = style?.kind ?? baseKind;
   const scale = 1 + 0.44 * (wave - 1) ** 1.32;
   const position = (step - 1) / 31;
   const guard = kind === 'guard';
   const swift = kind === 'swift';
   const first = wave === 1 && step <= 5;
-  const regularSeal = wave === 1 ? 'ember' : REGULAR_SEALS[(wave + (step === 24 ? 2 : 0)) % 4]!;
+  const regularSeal = legacy ? (wave === 1 ? 'ember' : REGULAR_SEALS[(wave + (step === 24 ? 2 : 0)) % 4]) : plan.seals.get(step);
   const chapter = boss && chapterBoss(wave);
   const phaseCount = chapter ? chapterInfo(wave).phases.length : wave === 32 ? 5 : wave >= 24 ? 4 : wave >= 12 ? 3 : wave >= 5 ? 2 : 1;
   const baseIndex = REGULAR_SEALS.indexOf(seal);
-  const seals: readonly Strike[] = boss ? Array.from({length: phaseCount}, (_, i) => REGULAR_SEALS[(baseIndex + i) % 4]!) : elite ? [regularSeal] : [];
+  const seals: readonly Strike[] = boss ? Array.from({length: phaseCount}, (_, i) => REGULAR_SEALS[(baseIndex + i) % 4]!) : elite && regularSeal ? [regularSeal] : [];
   const spellMoves: EnemyMove[] = wave < 3 ? ['ember'] : ['ember', 'rime', 'storm'];
   const element = spellMoves[(wave + family) % spellMoves.length]!;
-  const moves: EnemyMove[] = boss ? ['steel', element, 'heavy', ...(wave >= 4 && wave % 3 !== 1 ? ['mend' as const] : []), ...(wave >= 8 && wave % 2 === 0 ? ['drain' as const] : [])] :
+  const moves: EnemyMove[] = style ? style.moves : boss ? ['steel', element, 'heavy', ...(wave >= 4 && wave % 3 !== 1 ? ['mend' as const] : []), ...(wave >= 8 && wave % 2 === 0 ? ['drain' as const] : [])] :
     kind === 'hex' ? [element, ...(wave >= 4 ? ['steel' as const, spellMoves[(wave + family + 1) % spellMoves.length]!] : [])] :
     elite ? ['steel', element, 'heavy'] : wave >= 5 && family % 4 === 0 ? ['steel', 'steel', 'heavy'] : ['steel'];
   const marked = step === 7 || step === 19 || step === 27;
@@ -189,12 +261,18 @@ export function encounter(wave: number, step: number): Enemy {
   const weaknesses: Strike[] = ['storm', 'rime', 'ember', 'steel'];
   const resist = family === 15 ? 'ember' : resistances[affinityIndex]!;
   const weak = family === 15 ? 'rime' : weaknesses[affinityIndex]!;
-  const affinity = (marked || (wave >= 3 && step % 3 === 0) || (family === 15 && wave > 1)) && !seals.includes(resist) ?
-    {resists: resist, weak, immune: step === 27 && wave >= 5 && resist !== 'steel'} : undefined;
+  const immune = !legacy && step === plan.immune;
+  const immuneElement = (['ember', 'rime', 'storm'] as const)[(wave + Math.floor(wave / 4)) % 3]!;
+  const affinity: Enemy['affinity'] = style ?
+    {resists: style.resists, weak: style.weak, immune: false} :
+    immune ? {resists: immuneElement, weak: immuneElement === 'ember' ? 'rime' : immuneElement === 'rime' ? 'storm' : 'ember', immune: true} :
+    (marked || (wave >= 3 && step % 3 === 0) || (family === 15 && wave > 1)) ?
+    {resists: resist, weak, immune: legacy && step === 27 && wave >= 5 && resist !== 'steel'} : undefined;
   const defenseProfile = [0.65, 1.35, .85, 1.7, 1.1, .75, 1.5, .95];
-  const armorFactor = defenseProfile[family % defenseProfile.length]!;
-  const magicFactor = defenseProfile[(family * 3 + 2) % defenseProfile.length]!;
-  const veteran = .9 + ((family * 7 + step * 3 + wave) % 5) * .05;
+  const profile = !legacy && arrival ? arrival.index : family;
+  const armorFactor = defenseProfile[profile % defenseProfile.length]!;
+  const magicFactor = defenseProfile[(profile * 3 + 2) % defenseProfile.length]!;
+  const veteran = .9 + ((profile * 7 + step * 3 + wave) % 5) * .05;
   const endurance = boss ? 1 : 1 + Math.min(.30, Math.max(0, wave - 3) * .025);
   const openingBoost = step <= 2 ? 0 : Math.max(0, 1 - (wave - 1) / 8) * (guard ? 0.22 : swift ? 0 : 0.14);
   // A classic creature's named aspect always uses the same palette.
@@ -211,7 +289,8 @@ export function encounter(wave: number, step: number): Enemy {
     gold: Math.round((boss ? 130 : 7 + 6 * position + (elite ? 10 : 0)) * scale ** 0.87),
     art: boss ? 'boss-' + wave : arrival?.art ?? 'foe-' + (family + 1),
     hue: boss ? 0 : arrival?.hue ?? aspect*45,
-    moves, healLimit: boss ? 2 : 0, seals, affinity, essence: boss ? 3 : marked ? 1 : 0
+    moves: [...moves], healLimit: boss ? 2 : moves.includes('mend') ? 1 : 0, pattern: style?.pattern, seals,
+    affinity: affinity && !seals.includes(affinity.resists) ? affinity : undefined, essence: boss ? 3 : marked ? 1 : 0
   };
 }
 

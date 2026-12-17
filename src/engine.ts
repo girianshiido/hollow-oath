@@ -25,6 +25,8 @@ export interface Run {
   essence: number; essenceEarned: number; essenceClaims: number[]; spellRanks: Partial<Record<SpellId, number>>; ward: number; wardRank: number;
   enemyTurns: number; enemyHeals: number; enemyRecovery: number; intent: EnemyMove | null; castWait: number; castDelay: number;
   encounterSeconds: number; retreated: boolean;
+  legacyEncounter: boolean;
+  finalBlow: {move: Exclude<EnemyMove, 'mend'>; damage: number} | null;
   phase: Phase; wait: number; inventory: Gear[]; equipped: Partial<Record<GearSlot, string>>;
 }
 export type BattleEvent =
@@ -95,6 +97,8 @@ function openEncounter(run: Run): void {
   run.foeHp = foe.hp;
   run.encounterSeconds = 0;
   run.retreated = false;
+  run.legacyEncounter = false;
+  run.finalBlow = null;
   run.chapterIntro = Boolean(foe.chapter);
   run.broken = 0;
   run.enemyTurns = run.enemyHeals = run.enemyRecovery = run.castWait = run.castDelay = 0;
@@ -113,7 +117,7 @@ export function newRun(hero: HeroId, name: string = HEROES[hero].defaultName): R
     hp: HEROES[hero].base.hp, mp: HEROES[hero].base.mp, foeHp: 0, broken: 0,
     playerGauge: 0, enemyGauge: 0, mode: 'steel', spell: 'ember',
     chronicle: newChronicle(), essence: 0, essenceEarned: 0, essenceClaims: [], spellRanks: {}, ward: 0, wardRank: 1, enemyTurns: 0, enemyHeals: 0, enemyRecovery: 0, intent: null, castWait: 0, castDelay: 0,
-    encounterSeconds: 0, retreated: false, phase: 'fight', wait: 0, inventory: [], equipped: {}
+    encounterSeconds: 0, retreated: false, legacyEncounter: false, finalBlow: null, phase: 'fight', wait: 0, inventory: [], equipped: {}
   };
   openEncounter(run);
   return run;
@@ -268,13 +272,13 @@ export class Battle {
     this.run = run;
     this.send = send;
     this.random = random;
-    this.foe = encounter(run.wave, run.step);
+    this.foe = encounter(run.wave, run.step, run.legacyEncounter);
     this.prepareSeals();
     this.player = stats(run);
     this.settleMend();
   }
   refresh(): void {
-    this.foe = encounter(this.run.wave, this.run.step);
+    this.foe = encounter(this.run.wave, this.run.step, this.run.legacyEncounter);
     this.prepareSeals();
     this.player = stats(this.run);
     this.settleMend();
@@ -285,6 +289,7 @@ export class Battle {
   }
   private prepareSeals(): void {
     this.foe.seals = this.foe.seals.map(strike => strike === 'steel' || knownRank(this.run, strike) ? strike : 'steel');
+    if (this.foe.affinity && this.foe.seals.includes(this.foe.affinity.resists)) this.foe.affinity = undefined;
   }
   tick(seconds: number, realSeconds = seconds): void {
     const run = this.run;
@@ -389,6 +394,7 @@ export class Battle {
     this.send({type: 'hurt', damage: reduced, arcane, move, blocked: raw - reduced});
     if (move === 'drain') this.recoverEnemy(damage * .5, true);
     if (!run.hp) {
+      run.finalBlow = {move, damage: reduced};
       endAttempt(run, false);
       this.send({type: 'fallen'});
     }
