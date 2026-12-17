@@ -24,6 +24,7 @@ export interface Run {
   chronicle: Chronicle;
   essence: number; essenceEarned: number; essenceClaims: number[]; spellRanks: Partial<Record<SpellId, number>>; ward: number; wardRank: number;
   enemyTurns: number; enemyHeals: number; enemyRecovery: number; intent: EnemyMove | null; castWait: number; castDelay: number;
+  encounterSeconds: number; retreated: boolean;
   phase: Phase; wait: number; inventory: Gear[]; equipped: Partial<Record<GearSlot, string>>;
 }
 export type BattleEvent =
@@ -92,6 +93,8 @@ export function activeSeal(run: Run, foe: Enemy): Strike | undefined {
 function openEncounter(run: Run): void {
   const foe=encounter(run.wave, run.step);
   run.foeHp = foe.hp;
+  run.encounterSeconds = 0;
+  run.retreated = false;
   run.chapterIntro = Boolean(foe.chapter);
   run.broken = 0;
   run.enemyTurns = run.enemyHeals = run.enemyRecovery = run.castWait = run.castDelay = 0;
@@ -110,7 +113,7 @@ export function newRun(hero: HeroId, name: string = HEROES[hero].defaultName): R
     hp: HEROES[hero].base.hp, mp: HEROES[hero].base.mp, foeHp: 0, broken: 0,
     playerGauge: 0, enemyGauge: 0, mode: 'steel', spell: 'ember',
     chronicle: newChronicle(), essence: 0, essenceEarned: 0, essenceClaims: [], spellRanks: {}, ward: 0, wardRank: 1, enemyTurns: 0, enemyHeals: 0, enemyRecovery: 0, intent: null, castWait: 0, castDelay: 0,
-    phase: 'fight', wait: 0, inventory: [], equipped: {}
+    encounterSeconds: 0, retreated: false, phase: 'fight', wait: 0, inventory: [], equipped: {}
   };
   openEncounter(run);
   return run;
@@ -134,6 +137,30 @@ export function resumeWave(run: Run): void {
   run.chronicle.spellFreeAttempt = true;
   run.phase = 'fight';
   openEncounter(run);
+}
+
+export const RETREAT_SECONDS = 45;
+export const RETREAT_RANK_GAP = 2;
+
+export function canRetreat(run: Run): boolean {
+  return run.phase === 'fight' && run.hp > 0 && run.foeHp > 0 && run.wait === 0 &&
+    !run.chapterIntro && run.interlude === null && run.journey.pending === null && !needsSupportChoice(run) &&
+    run.wave - weaponRank(run) >= RETREAT_RANK_GAP && run.encounterSeconds >= RETREAT_SECONDS;
+}
+
+function endAttempt(run: Run, retreated: boolean): void {
+  run.phase = 'fallen';
+  run.hp = 0;
+  run.retreated = retreated;
+  if (!retreated) run.deaths++;
+  run.chronicle.streak = run.chronicle.cleanStreak = 0;
+  run.chronicle.waveFallen = true;
+}
+
+export function retreatToCamp(run: Run): boolean {
+  if (!canRetreat(run)) return false;
+  endAttempt(run, true);
+  return true;
 }
 
 export function canShop(run: Run): boolean {
@@ -304,6 +331,8 @@ export class Battle {
       const playerAt = Math.max(0, (1 - run.playerGauge) / playerSpeed);
       const enemyAt = run.intent ? run.castWait : Math.max(0, (1 - run.enemyGauge) / this.foe.spd);
       const elapsed = Math.min(remaining, playerAt, enemyAt);
+      // Count active combat only, never the entry delay, a menu or a suspended tab.
+      run.encounterSeconds += elapsed;
       run.playerGauge += elapsed * playerSpeed;
       if (run.intent) run.castWait = Math.max(0, run.castWait - elapsed);
       else run.enemyGauge += elapsed * this.foe.spd;
@@ -360,9 +389,7 @@ export class Battle {
     this.send({type: 'hurt', damage: reduced, arcane, move, blocked: raw - reduced});
     if (move === 'drain') this.recoverEnemy(damage * .5, true);
     if (!run.hp) {
-      run.phase = 'fallen'; run.deaths++;
-      run.chronicle.streak = run.chronicle.cleanStreak = 0;
-      run.chronicle.waveFallen = true;
+      endAttempt(run, false);
       this.send({type: 'fallen'});
     }
   }

@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, emptyProfile, mergeProfile, profileFromRun } from './achievements.ts';
 import { audioActive, audioSettings, backgroundAudio, configureAudio, playSound, setMusic, stopSounds, unlockAudio, preloadMusic } from './audio.ts';
 import {chapterBoss,chapterInfo} from './chapters.ts';
-import {chapterCounter,enemyPreparation,finishChapterIntro} from './engine.ts';
+import {canRetreat, retreatToCamp, RETREAT_SECONDS, RETREAT_RANK_GAP, chapterCounter,enemyPreparation,finishChapterIntro} from './engine.ts';
 import { offlineStatus, renderUpdates, updateGame } from './updates.ts';
 import './style.css';
 import { CHAPTERS, journalArt, journalUnlocked, journalUnread, journalVoice } from './journal.ts';
@@ -50,7 +50,9 @@ try { autoEquip = localStorage.getItem(AUTO_EQUIP_KEY) === 'true'; }
 catch { /* Use the default if storage is unavailable. */ }
 let dialogOpener: HTMLElement | null = null;
 let toastTimer = 0;
-let achievementToastTimer = 0;
+const combatNotices: {text: string; seconds: number}[] = [];
+let feedback = '';
+let feedbackUntil = 0;
 let longTimer = 0;
 let suppressTap = false;
 let actionPointer: {id: number; x: number; y: number} | undefined;
@@ -72,6 +74,7 @@ const current = (): Run => battle!.run;
 
 function mount(name: string, body: string): void {
   stopSounds();
+  const changingScreen = screen !== name;
   screen = name;
   if (name === 'prologue') setMusic('silent');
   else if (name === 'epilogue' || name === 'ending') setMusic('ending');
@@ -80,7 +83,7 @@ function mount(name: string, body: string): void {
   effects?.dispose();
   effects = undefined;
   dialogKind = '';
-  app.innerHTML = body + '<dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog><div id="toast" class="toast" role="status"></div><div id="achievement-toast" class="toast achievement-toast" role="status"></div>';
+  app.innerHTML = body + '<dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog><div id="toast" class="toast" role="status"></div>';
   const dialog = find<HTMLDialogElement>('sheet');
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
@@ -111,6 +114,7 @@ function mount(name: string, body: string): void {
     }
   });
   app.querySelector<HTMLElement>('main')?.focus({preventScroll: true});
+  if (changingScreen) window.scrollTo(0, 0);
 }
 
 function title(): void {
@@ -259,6 +263,7 @@ function help(): void {
     <p><strong>Chapter guardians.</strong> Every fourth wave ends with a cinematic entrance, a dedicated score and three to five named phases. The entrance ends automatically or with Begin battle. Attack Speed stays unchanged. Special moves prepare for three seconds: the ↯ marker identifies the action that interrupts the preparation, even through a different seal. MP is still spent and normal damage still obeys the seal. The ! marker identifies the seal-breaking action. Save mana for changing phases, or use Aegis to soften a blow.</p>
     <p><strong>Affinities and seals.</strong> Enemies may resist an element, be immune to it or take extra damage from a weakness.  Read the prompt above a protected foe. A seal ignores mismatched attacks even if you outlevel the enemy. Bosses change seals and weaknesses as their HP falls, up to five phases. The matching action is marked with !. Dangerous enemy attacks have a visible preparation time; Aegis can soften them. Some bosses heal or drain life, with limited total recovery. Save your mana for the right strike.</p>
     <p><strong>Survive the wave.</strong> Each wave has 31 foes and a boss. HP carries between fights. Mend spends its full MP cost whenever any HP is missing. It returns to steel at full HP or insufficient MP and stays off until selected again. Mend and level gains can restore HP. Falling returns you to the first encounter of the current wave with full HP and MP, and you keep XP, gold and gear.</p>
+    <p><strong>Long fights.</strong> If your weapon is at least ${RETREAT_RANK_GAP} ranks behind, you can retreat from Options after ${RETREAT_SECONDS} seconds against the same enemy. You keep your rewards and visit camp before restarting the wave. Retreat ends both streaks and forfeits a clean wave. It does not earn fall achievements.</p>
     <p><strong>The armory.</strong> Equip gear anytime in the left menu. The Shop and Workshop open only after a defeat, before you retry. Each wave opens a new gear rank. Some bosses drop relics. Marked foes and guardians award Arcane Essence on every victory, including repeated attempts. Spend it at the Workshop to learn spells or raise their level. Spells always cast at the highest level learned, up to level 10 without wave restrictions. Each successive upgrade costs more Essence and more MP per cast. The next wave begins with full HP and MP.</p>
     ${screen === 'arena' ? '<button class="secondary wide" data-action="options">Back to options</button>' : ''}
   </div>`);
@@ -325,17 +330,20 @@ function startArena(run: Run, isNew = false): void {
   displaySeal = displayPhase = '';
   rewardLine = '';
   paceHint = '';
+  feedback = '';
+  if (screen !== 'interlude' && screen !== 'attunement') combatNotices.length = 0;
   mount('arena', `<main class="frame arena" tabindex="-1">
     <div id="world" class="world" aria-hidden="true"></div>
     <header class="battle-head">
       <button class="round" data-action="gear" aria-label="Armory" title="Character and equipment">${icon('bag')}</button>
       <button class="wave-title" data-action="journal" aria-label="Open the Chronicle"><span class="kicker" id="wave-index"></span><strong id="wave-name"></strong><span class="chapter-book">${icon('book')} Chronicle</span></button>
-      <button class="round" data-action="options" aria-label="Options" title="Options">${icon('dots')}</button>
+      <button class="round" id="pause-button" data-action="options" aria-label="Options" title="Options">${icon('dots')}</button>
     </header>
     <section class="vitals" aria-label="Character status">
       <div class="identity"><span id="identity"></span><span class="coin">◆ <b id="gold"></b></span></div>
       <div class="meter-row"><span>HP</span><div class="meter hp"><i id="hp-fill"></i></div><b id="hp"></b></div>
       <div class="meter-row"><span>MP</span><div class="meter mp"><i id="mp-fill"></i></div><b id="mp"></b></div>
+      <div class="road-boon" id="road-boon"></div>
       <div class="xp-rule" id="xp" role="progressbar" aria-label="Level experience"><i id="xp-fill"></i></div>
     </section>
     <section class="enemy-header" aria-label="Enemy">
@@ -349,16 +357,17 @@ function startArena(run: Run, isNew = false): void {
       <div class="sigil" aria-hidden="true">${icon('mark')}</div>
       <div class="ground" aria-hidden="true"></div>
       <div class="enemy-figure" id="figure"><img id="enemy" alt="" draggable="false"></div>
-      <canvas id="fx" aria-hidden="true"></canvas><div id="numbers" aria-hidden="true"></div><div id="aegis-status" class="ward-status" role="status"></div><div id="enemy-intent" class="enemy-intent" role="status"></div>
+      <canvas id="fx" aria-hidden="true"></canvas><div id="numbers" aria-hidden="true"></div>
     </div>
     <footer class="battle-foot">
       <div class="tally"><span id="step"></span><div id="pips" aria-hidden="true"></div><span>32</span></div>
-      <div class="combat-line" id="combat-line">Auto combat active</div>
+      <div id="enemy-intent" class="enemy-intent" role="status"></div>
+      <div class="combat-line" id="combat-line" role="status">Auto combat active</div>
       <div class="combat-controls" role="group" aria-label="Automatic combat actions">
-        <button class="combat-button" data-action="steel" id="steel" aria-label="Sword · Physical attack" aria-keyshortcuts="1" style="--spell:#eac180">${icon('steel')}<small>ATK</small></button>
-        ${combatSpells(run).map((id, i) => `<button class="combat-button spell-slot" data-action="ability" data-id="${id}" id="action-${id}" aria-describedby="actions-help" aria-keyshortcuts="${i + 2}" style="--spell:${SPELLS[id].color}">${spellIcon(id)}<small id="cost-${id}"></small><span class="action-lock" aria-hidden="true">${icon('lock')}</span></button>`).join('')}${!run.support ? '<button class="combat-button empty-power" id="action-support" data-action="sealed-power" aria-label="Fifth spell: unlocked after Chapter I" aria-keyshortcuts="6"><span class="sr-only">Unlocked after Chapter I</span></button>' : ''}
+        <button class="combat-button" data-action="steel" id="steel" aria-label="Sword · Physical attack" aria-keyshortcuts="1" style="--spell:#eac180">${icon('steel')}<small id="weapon-power">ATK</small></button>
+        ${combatSpells(run).map((id, i) => `<button class="combat-button spell-slot" data-action="ability" data-id="${id}" id="action-${id}" aria-describedby="actions-help" aria-keyshortcuts="${i + 2}" style="--spell:${SPELLS[id].color}">${spellIcon(id)}<small id="cost-${id}"></small>${isSupport(id) ? '<span id="charges" class="charges"></span>' : ''}<span class="action-lock" aria-hidden="true">${icon('lock')}</span></button>`).join('')}${!run.support ? '<button class="combat-button empty-power" id="action-support" data-action="sealed-power" aria-label="Fifth spell: unlocked after Chapter I" aria-keyshortcuts="6"><span class="sr-only">Unlocked after Chapter I</span></button>' : ''}
       </div>
-      <span class="sr-only" id="actions-help">Tap to select automatic casting. Hold a spell, right-click it or press Shift+Enter on it for details and pause combat. Only the framed action is selected. A ! marks the action needed for a seal. Keys 1 to 6 select actions.</span>
+      <span class="sr-only" id="actions-help">Tap to select automatic casting. Hold a spell, right-click it or press Shift+Enter on it for details and pause combat. Only the underlined action is selected. A ! breaks a seal. A ↯ interrupts an attack. The number on a support icon shows remaining charges. Keys 1 to 6 select actions.</span>
     </footer>
     <div id="outcome" hidden></div>
     <div id="chapter-curtain" class="chapter-curtain" hidden></div>
@@ -422,8 +431,12 @@ function displayEncounter(): void {
   const figure = find('figure');
   figure.className = 'enemy-figure ' + (r.foeHp === 0 ? 'slain' : 'entering');
   if (r.step < 32) new Image().src = art(encounter(r.wave, r.step + 1).art);
-  if (r.step === 1 && r.wave > 1 && wavePower(r) < 1) toast('Wave ' + r.wave + ' · Stronger wards. Weapon rank ' + r.wave + ' restores full power.');
+  if (r.step === 1 && r.wave > 1 && wavePower(r) < 1) {
+    combatNotices.push({text: 'Rank ' + r.wave + ' weapon restores full power', seconds: 2.7});
+  }
   displaySeal = '';
+  find('seal').replaceChildren();
+  find('numbers').replaceChildren();
 }
 function chapterEntrance(now:number): void {
   const r=current(),key=r.runId+':'+r.wave,node=find('chapter-curtain');
@@ -475,13 +488,21 @@ function updateHud(): void {
     button.setAttribute('aria-label', spellLabel(r, id) + (rank ? ' · ' + actionSpellCost(r, id) + ' MP' : ' · Locked, hold for details'));
     find('cost-' + id).textContent = rank ? actionSpellCost(r, id) + ' MP' : r.level < SPELLS[id].level ? 'LV ' + SPELLS[id].level : 'Learn';
   }
-  const protection = aegisProtection(r.wardRank);
-  find('aegis-status').textContent = [r.empower && r.support ? SPELLS[r.support].name + ' · ' + supportSummary(r.support, r.empower.rank, r.empower.left) : '',r.ward > 0 ? '◇ Aegis −' + Math.round(protection.reduction * 100) + '% · ' + r.ward + ' hits' : '',r.journey.boon ? BOON_TEXT[r.journey.boon.kind] + ' · ' + r.journey.boon.left + ' victories' : ''].filter(Boolean).join('\n');
+  if (r.support) {
+    const charges = r.empower?.left ?? r.ward;
+    find('charges').textContent = charges ? String(charges) : '';
+    if (charges) find('action-' + r.support).setAttribute('aria-label', spellLabel(r, r.support) + ' · ' + charges + ' charges remaining');
+  }
+  const boon = r.journey.boon;
+  find('road-boon').textContent = boon ? BOON_TEXT[boon.kind] + ' · ' + boon.left + ' victories left' : '';
   const intent = find('enemy-intent'), next = r.intent ?? nextEnemyMove(r, foe);
-  intent.hidden = r.phase !== 'fight';
+  const live = r.phase === 'fight' && r.foeHp > 0;
   const counter=chapterCounter(r,foe);
-  intent.textContent = r.intent ? ENEMY_MOVES[next].warning+(counter?' · '+(counter==='steel'?'Steel':SPELLS[counter].name)+' interrupts':'') : 'Next: ' + ENEMY_MOVES[next].name;
-  intent.classList.toggle('casting', Boolean(r.intent));
+  const move = ENEMY_MOVES[next];
+  const warning = counter ? move.name + ' · ↯ ' + (counter === 'steel' ? 'Steel' : SPELLS[counter].name) + ' interrupts' : move.warning;
+  const intentText = !live ? '' : r.intent ? warning : 'Next · ' + move.name;
+  if (intent.textContent !== intentText) intent.textContent = intentText;
+  intent.classList.toggle('casting', live && Boolean(r.intent));
   intent.style.setProperty('--intent', ENEMY_MOVES[next].color);
   find('figure').classList.toggle('preparing', Boolean(r.intent));
   find('figure').style.setProperty('--intent', ENEMY_MOVES[next].color);
@@ -509,7 +530,21 @@ function updateHud(): void {
     outcome();
   }
   const power = wavePower(r);
-  find('combat-line').textContent = (power < 1 ? 'Wave ward · ' + powerText(r) + ' power · Weapon rank ' + weaponRank(r) + '/' + r.wave : '') || paceHint || rewardLine || (r.mode === 'steel' ? 'Auto combat · Steel ready' : 'Auto combat · ' + preparedSpellCost(r) + ' MP per cast');
+  const retreat = canRetreat(r);
+  find('pause-button').classList.toggle('retreat-ready', retreat);
+  find('pause-button').setAttribute('aria-label', retreat ? 'Options · Retreat available' : 'Options');
+  find('weapon-power').textContent = power < .001 ? '<0.1%' : power < 1 ? powerText(r) : 'ATK';
+  find('steel').setAttribute('aria-label', 'Sword · Weapon rank ' + weaponRank(r) + ' · ' + powerText(r) + ' offensive power');
+  find('steel').classList.toggle('underpowered', power < 1);
+  const line = find('combat-line');
+  const alert = performance.now() < feedbackUntil ? feedback : '';
+  const notice = !alert && !paceHint && !rewardLine && !r.intent && !seal && live ? combatNotices[0] : undefined;
+  const status = retreat ? 'Retreat available in Options' : power < 1 ? 'Weapon rank ' + weaponRank(r) + '/' + r.wave + ' · ' + powerText(r) + ' power' :
+    (r.mode === 'steel' ? 'Auto combat · Steel ready' : 'Auto combat · ' + preparedSpellCost(r) + ' MP per cast');
+  const text = alert || paceHint || rewardLine || notice?.text || status;
+  if (line.textContent !== text) line.textContent = text;
+  line.classList.toggle('highlight', Boolean(alert || notice || retreat));
+  line.classList.toggle('notice', Boolean(notice));
 }
 function outcome(): void {
   const r = current(), el = find('outcome');
@@ -527,19 +562,33 @@ function outcome(): void {
   el.innerHTML = `<div class="outcome-card" role="region" aria-label="Battle result">
     <div class="outcome-mark">${icon('mark')}</div>
     <p class="kicker">WAVE ${String(r.wave).padStart(2, '0')} / 32</p>
-    <h2>${lost ? 'Oath Unbroken' : 'The Hollow Falls'}</h2>
-    <p>${lost ? 'You fell at encounter ' + r.step + '. Your XP, gold and gear carry over.' :
+    <h2>${r.retreated ? 'Back at Camp' : lost ? 'Oath Unbroken' : 'The Hollow Falls'}</h2>
+    <p>${r.retreated ? 'You withdrew at encounter ' + r.step + '. Your rewards are safe. Visit the shop before retrying wave ' + r.wave + '.' : lost ? 'You fell at encounter ' + r.step + '. Your XP, gold and gear carry over.' :
       'All thirty-two waves are cleared. The oath is fulfilled.'}</p>
     <button class="primary" data-action="resume-wave">${lost ? 'Retry Wave' : 'Replay Final Wave'} ${icon('next')}</button>
-    <button class="text-action" data-action="${lost ? 'visit-shop' : 'gear'}">${lost ? 'Visit Shop' : 'Open Armory'}</button>
+    <button class="text-action" data-action="${lost ? 'visit-shop' : 'gear'}">${lost ? 'Shop &amp; Workshop' : 'Open Armory'}</button>
     <button class="text-action exit-link" data-action="achievements">Achievements</button>
     <button class="text-action exit-link" data-action="exit">Return to Title</button>
   </div>`;
   el.querySelector<HTMLElement>('.primary')?.focus({preventScroll: true});
 }
+function reportAction(message: string): void {
+  feedback = message;
+  feedbackUntil = performance.now() + 2100;
+}
+
 function pop(text: string, color: string, position = ''): void {
+  // One legible result per lane, even when two effects resolve on the same tick.
+  const lane = position || 'outgoing';
+  const previous = find('numbers').querySelector<HTMLElement>('.' + lane);
+  if (previous?.dataset.combined && (text === 'GUARDED' || text === 'SEAL BROKEN')) {
+    delete previous.dataset.combined;
+    return;
+  }
+  previous?.remove();
   const node = document.createElement('span');
-  node.className = 'float ' + position;
+  node.className = 'float ' + lane;
+  if (text.startsWith('INTERRUPTED ·')) node.dataset.combined = 'true';
   node.textContent = text;
   node.style.color = color;
   find('numbers').append(node);
@@ -569,12 +618,15 @@ function battleEvent(event: BattleEvent): void {
       break;
     case 'intent':
       break;
-    case 'interrupt':
+    case 'interrupt': {
       void playSound('seal');
-      pop('INTERRUPTED',SEALS[event.strike].color,'seal-float');
+      const seal = activeSeal(current(), battle!.foe);
+      const result = !seal ? '' : seal === event.strike ? ' · SEAL BROKEN' : ' · SEAL INTACT';
+      pop('INTERRUPTED' + result, SEALS[event.strike].color, 'seal-float');
       break;
+    }
     case 'chapter-phase': {
-      toast('Phase '+(event.phase+1)+' · '+chapterInfo(current().wave).phases[event.phase]);
+      // Phase number and name are already visible in the enemy header.
       const stage=find('battle-art');
       stage.classList.remove('chapter-shift');
       if(!reduced.matches){void stage.offsetWidth;stage.classList.add('chapter-shift');}
@@ -588,8 +640,8 @@ function battleEvent(event: BattleEvent): void {
     case 'hurt':
       void playSound(event.move === 'steel' || event.move === 'heavy' ? 'hurt' : event.move === 'drain' ? 'hurt' : event.move === 'mend' ? 'heal' : event.move);
       if (!reduced.matches && event.arcane) effects?.add('enemy-' + (event.move === 'drain' ? 'drain' : event.move) as 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain');
-      if (event.move === 'rime') pop('SLOWED', '#92e9ff', 'seal-float');
-      if (event.blocked > 0) pop('AEGIS −' + fmt(event.blocked), '#9fe6c0', 'seal-float');
+      const effectsTaken = [event.move === 'rime' ? 'SLOWED' : '', event.blocked ? 'AEGIS −' + fmt(event.blocked) : ''].filter(Boolean);
+      if (effectsTaken.length) pop(effectsTaken.join(' · '), '#9fe6c0', 'seal-float');
       if (!reduced.matches) effects?.add('hurt');
       pop('−' + fmt(event.damage) + ' HP', event.arcane ? '#e6adff' : '#ff9584', 'incoming');
       animate('lunging');
@@ -624,11 +676,11 @@ function battleEvent(event: BattleEvent): void {
       pop(SPELLS[event.spell].name.toUpperCase() + ' · ' + event.amount, SPELLS[event.spell].color, 'incoming');
       break;
     case 'empty':
-      paceHint = 'Low MP · Switched to steel';
+      reportAction('Low MP · Switched to steel');
       break;
     case 'level':
       void playSound('reward');
-      toast('Level ' + fmt(event.level) + (event.spells.length ? ' · Learned ' + event.spells.map(id => SPELLS[id].name).join(', ') : ' · Stats increased'));
+      combatNotices.push({text: 'Level ' + fmt(event.level) + (event.spells.length ? ' · Learned ' + event.spells.map(id => SPELLS[id].name).join(', ') : ' · Stats increased'), seconds: 2.7});
       break;
     case 'kill':
       if (current().interlude !== null) app.querySelector('.arena')?.classList.add('chapter-concluding');
@@ -636,10 +688,9 @@ function battleEvent(event: BattleEvent): void {
       animate('slain');
       paceHint = '';
       if (event.essence || event.loot || battle?.foe.boss) void playSound('reward');
-      if (event.essence && !event.loot) toast('+' + event.essence + ' Arcane Essence');
-      if (event.loot) toast('Relic found · ' + gearName(event.loot, current().hero));
+      if (event.loot) combatNotices.push({text: 'Relic found · ' + gearName(event.loot, current().hero), seconds: 3.3});
       rewardLine = '+' + fmt(event.xp) + ' XP · +' + fmt(event.gold) + ' gold' + (event.loot ? ' · Relic: ' + gearName(event.loot, current().hero) : '') + (event.essence ? ' · +' + event.essence + ' Essence' : '');
-      if (current().phase === 'clear') toast('Guardian slain · ' + rewardLine);
+      if (current().phase === 'clear') rewardLine = 'Guardian slain · ' + rewardLine;
       save();
       break;
     case 'enter':
@@ -691,14 +742,21 @@ function showSupportChoice(preview: SupportId | null = null): void {
     <header class="attunement-heading"><p class="kicker">CHAPTER II · THE FIFTH SPELL</p><h1 id="attunement-title">Choose your awakening</h1><p>Four paths answer your oath. Bind one power to ${escapeHtml(run.name)}.</p></header>
     <div class="power-choices" role="group" aria-label="Permanent spell choices">${SUPPORT_IDS.map(id => `<button class="power-choice" data-action="support-preview" data-id="${id}" aria-pressed="${preview === id}" style="--spell:${SPELLS[id].color}"><span class="power-icon">${spellIcon(id)}</span><span><strong>${SPELLS[id].name}</strong><small>${supportSummary(id, rank)}</small><small>Lvl ${rank} · ${spellCost(id, rank)} MP to activate</small></span></button>`).join('')}</div>
     <section class="power-preview" aria-live="polite">${preview ? `<p class="kicker">${SPELLS[preview].name} · PREVIEW</p><p>${SPELLS[preview].text}</p><p>At level 10: ${supportSummary(preview, 10)}. Activation: ${spellCost(preview, 10)} MP.</p><p>Uses one action, then selects steel. Cannot stack or refresh active charges. Charges last across ordinary encounters and reset at a new wave or retry.</p>` : '<p>Select a power to preview its effects. Every class can choose any path.</p>'}${rank > 1 ? `<p class="inherited-rank">Your previous Aegis upgrades carry over: the chosen power starts at level ${rank}.</p>` : ''}</section>
-    <footer class="power-footer"><p class="permanent-choice">This choice is permanent for this adventure.<br>You can choose a different power in a new game.</p><button class="primary wide" data-action="support-confirm" ${preview ? '' : 'disabled'}>${preview ? 'Bind ' + SPELLS[preview].name : 'Choose a power above'} ${icon('next')}</button><button class="text-action" data-action="exit">Decide later · Save &amp; return to title</button></footer>
+    <footer class="power-footer"><p class="permanent-choice">This choice is permanent for this adventure.<br>You can choose a different power in a new game.</p><button class="primary wide" data-action="support-confirm" ${preview ? '' : 'disabled'}>${preview ? 'Bind ' + SPELLS[preview].name : 'Choose a power above'} ${icon('next')}</button>${preview ? '<button class="text-action" data-action="compare-powers">Compare all four powers</button>' : ''}<button class="text-action" data-action="exit">Decide later · Save &amp; return to title</button></footer>
   </main>`);
+  if (preview) {
+    const panel = app.querySelector<HTMLElement>('.power-preview')!;
+    panel.tabIndex = -1;
+    panel.focus({preventScroll: true});
+    panel.scrollIntoView({block: 'start'});
+  }
   save();
 }
 function spellInfo(id: SpellId): void {
   if (!battle || screen !== 'arena') return;
   const r = current(), spell = SPELLS[id], rank = knownRank(r, id), shown = Math.max(1, rank);
-  const detail = isSupport(id) ? supportSummary(id, shown) + '. Cast once, then return to steel. Charges survive action changes and ordinary encounters. Cannot stack or refresh active charges.' :
+  const remaining = r.empower?.left ?? r.ward;
+  const detail = isSupport(id) ? (remaining ? 'Active · ' + supportSummary(id, shown, remaining) : supportSummary(id, shown)) + '. Cast once, then return to steel. Charges survive action changes and ordinary encounters. Cannot stack or refresh active charges.' :
     id === 'mend' ? `Healing ×${spellBoost(shown).toFixed(2)}. Casts at full MP cost whenever any HP is missing, even for a small wound. Automatically selects steel after reaching full HP or when MP are insufficient. It stays off until you select it again.` :
     `Power ×${spellBoost(shown).toFixed(2)} of the base spell.${id === 'rime' ? ' Delays enemy attacks; a prepared spell can be delayed by at most 0.6 seconds in total.' : ''}`;
   const unlock = rank ? '' : r.level < spell.level ? `Reach character level ${spell.level}.${spell.price ? ' Then learn it at the Workshop after a defeat.' : ' Learned automatically.'}` : 'Learn this spell at the Workshop after a defeat for ' + spell.price + ' Arcane Essence.';
@@ -715,12 +773,13 @@ function mode(value: 'steel' | 'magic'): void {
   if (!battle || current().phase !== 'fight') return;
   const r = current();
   if (value === 'magic' && r.spell === 'mend' && r.hp >= battle.player.hp) {
-    paceHint = 'HP already full · Steel selected';
+    reportAction('HP already full · Steel selected');
     r.mode = 'steel';
   } else if (value === 'magic' && r.mp + 1e-8 < preparedSpellCost(r)) {
-    paceHint = 'Need ' + preparedSpellCost(r) + ' MP for ' + spellLabel(r, r.spell);
+    reportAction('Need ' + preparedSpellCost(r) + ' MP for ' + spellLabel(r, r.spell));
     r.mode = 'steel';
   } else {
+    feedback = '';
     r.mode = value;
     paceHint = '';
   }
@@ -898,11 +957,7 @@ function notifyAchievements(): void {
   const gained = ACHIEVEMENTS.filter(item => !unlocked.has(item.id) && item.progress(profile) >= item.target);
   if (!gained.length) return;
   for (const item of gained) unlocked.add(item.id);
-  const notice = find('achievement-toast');
-  notice.textContent = 'Achievement unlocked · ' + gained[0]!.name + (gained.length > 1 ? ' +' + (gained.length - 1) : '');
-  notice.classList.add('shown');
-  clearTimeout(achievementToastTimer);
-  achievementToastTimer = window.setTimeout(() => notice.classList.remove('shown'), 3300);
+  combatNotices.push({text: '★ Unlocked · ' + gained[0]!.name + (gained.length > 1 ? ' +' + (gained.length - 1) : ''), seconds: 3.3});
 }
 function achievements(): void {
   history = achievementHistory(battle?.run.runId);
@@ -935,10 +990,23 @@ function achievements(): void {
     <button class="text-action" data-action="${battle ? 'options' : 'close'}">${battle ? 'Back to options' : 'Back to title'}</button>`, 'OATH RECORD');
 }
 
+function confirmRetreat(): void {
+  const r = current();
+  if (!canRetreat(r)) return;
+  openDialog('retreat', 'Retreat to camp?', `<div class="guide">
+    <p>Your rank ${weaponRank(r)} weapon leaves you at <strong>${powerText(r)} power</strong> in wave ${r.wave}.</p>
+    <p>End this attempt at encounter ${r.step} and return to the Shop and Workshop. You keep all XP, gold, Essence and gear.</p>
+    <p>Both streaks end. Your next attempt starts at ${r.wave}–1 and cannot earn a clean wave. Retreat does not count towards fall achievements.</p>
+    <button class="primary wide" data-action="close">Keep fighting ${icon('next')}</button>
+    <button class="secondary wide retreat" data-action="retreat-confirm">Confirm retreat to camp</button>
+  </div>`, 'WAVE ' + r.wave + ' · ENCOUNTER ' + r.step);
+  find('sheet').scrollTop = 0;
+}
 function options(): void {
   const sound = audioSettings();
   openDialog('options', 'Game paused', `<div class="options-list">
     <button class="primary wide" data-action="close">Resume ${icon('next')}</button>
+    ${canRetreat(current()) ? `<button class="secondary wide retreat" data-action="retreat">Retreat to camp ${icon('back')}</button>` : ''}
     <fieldset class="audio-settings">
       <legend>Music and sound effects</legend>
       <label class="audio-mute"><input type="checkbox" id="mute-sound" ${sound.muted ? 'checked' : ''}> Mute all sound</label>
@@ -1103,6 +1171,10 @@ app.addEventListener('click', event => {
     case 'interlude-next':
       if (finishInterlude(current())) { save(); if (needsSupportChoice(current())) showSupportChoice(); else startArena(current()); }
       break;
+    case 'compare-powers':
+      app.querySelector<HTMLElement>('.power-choice[aria-pressed="true"]')?.focus({preventScroll: true});
+      window.scrollTo(0, 0);
+      break;
     case 'support-preview': if (SUPPORT_IDS.includes(id as SupportId)) showSupportChoice(id as SupportId); break;
     case 'support-confirm':
       if (supportPreview && chooseSupport(current(), supportPreview)) { save(); startArena(current()); }
@@ -1144,6 +1216,15 @@ app.addEventListener('click', event => {
     case 'help': help(); break;
     case 'close': close(); break;
     case 'options': options(); break;
+    case 'retreat': confirmRetreat(); break;
+    case 'retreat-confirm':
+      if (dialogKind === 'retreat' && retreatToCamp(current())) {
+        dialogOpener = null;
+        close();
+        save();
+        updateHud();
+      }
+      break;
     case 'journal': journalFromOptions = dialogKind === 'options'; journalView(); break;
     case 'journal-entry': journalEntry(Number(id)); break;
     case 'journal-art': journalZoom(); break;
@@ -1200,7 +1281,7 @@ app.addEventListener('click', event => {
     case 'resume-wave':
       resumeWave(current());
       battle!.refresh();
-      rewardLine = paceHint = '';
+      rewardLine = paceHint = feedback = '';
       displayEncounter();
       updateHud();
       save();
@@ -1247,6 +1328,11 @@ function frame(now: number): void {
   if (battle.run.journey.pending !== null) {lastFrame=0; roadView(); return;}
   if (lastFrame && (battle.run.phase === 'fight' || battle.run.phase === 'clear')) {
     const elapsed = (now - lastFrame) / 1000;
+    const notice = combatNotices[0];
+    if (notice && find('combat-line').textContent === notice.text) {
+      notice.seconds -= elapsed;
+      if (notice.seconds <= 0) combatNotices.shift();
+    }
     battle.tick(Math.min(elapsed, 0.15), elapsed);
     dirty = true;
     if (battle.run.journey.pending !== null) {lastFrame=0; roadView(); return;}

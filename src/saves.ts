@@ -58,6 +58,11 @@ export function decode(text: string): Save | null {
       !Array.isArray(r.inventory) || r.inventory.length > WAVE_COUNT * 12 || !r.equipped ||
       typeof r.equipped !== 'object' || Array.isArray(r.equipped)) return null;
     if (!validRunId(r.runId)) return null;
+    // Additive fields for existing v10 adventures and earlier backups.
+    if (r.encounterSeconds === undefined) r.encounterSeconds = 0;
+    if (r.retreated === undefined) r.retreated = false;
+    if (!numeric(r.encounterSeconds, 0, Number.MAX_SAFE_INTEGER) || typeof r.retreated !== 'boolean' ||
+        (r.retreated && r.phase !== 'fallen')) return null;
     if(raw.version<8) {
       r.chapterIntro=false;
       if(chapterBoss(r.wave,r.step)) {
