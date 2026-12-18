@@ -108,6 +108,9 @@ export async function unlockAudio(): Promise<void> {
       effectsBus.gain.value = settings.effectsVolume / 100;
       effectsBus.connect(master);
       master.connect(context.destination);
+      // Decode the theme while the browser waits for a gesture, so a first
+      // tap can start it immediately even when autoplay was denied.
+      if (scene === 'title') preloadMusic('title');
       for (const name of Object.values(SOUNDS).flat()) void load(name);
     }
     if (context.state !== 'running') await context.resume();
@@ -183,7 +186,7 @@ export function backgroundAudio(): void {
   if (document.hidden) {
     stopSounds();
     void context?.suspend().catch(() => {});
-  } else if (context && !settings.muted && (settings.musicVolume || settings.effectsVolume)) void unlockAudio();
+  } else if (context) void unlockAudio();
 }
 
 export async function playSound(cue: Cue, preview = false): Promise<void> {

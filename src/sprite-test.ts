@@ -1,6 +1,6 @@
 import {Battle,newRun,stats,type BattleEvent,type Run} from './engine.ts';
 import {encounter,SPELL_IDS,SPELLS,spellCost,type SpellId} from './content.ts';
-import {Effects,strikeColor} from './graphics.ts';
+import {Effects,showPlayerHeal,strikeColor} from './graphics.ts';
 import {icon} from './icons.ts';
 import {playSound,setMusic,stopSounds,unlockAudio} from './audio.ts';
 import {MonsterPoses,PIKEMAN_FRAMES,type MonsterPose} from './sprite-poses.ts';
@@ -34,7 +34,7 @@ export async function mountSpriteTest(app:HTMLDivElement):Promise<void> {
     switch(e.type){
       case 'hit':if(e.damage>0){poses.trigger('hurt');animate('hit');}void playSound(e.strike);if(showEffects&&!reduced.matches)fx.add(e.strike);pop('−'+e.damage,strikeColor(e.strike));break;
       case 'hurt':poses.trigger('attack');animate('lunging');void playSound('hurt');if(showEffects&&!reduced.matches)fx.add('hurt');pop('−'+e.damage+' HP','#ff9584','incoming');break;
-      case 'heal':void playSound('heal');if(showEffects&&!reduced.matches)fx.add('heal');pop('+'+e.amount+' HP','#9effc1','incoming');break;
+      case 'heal':void playSound('heal');showPlayerHeal(get('test-hp-fill'),String(e.amount),showEffects);break;
       case 'ward':void playSound('heal');if(showEffects&&!reduced.matches)fx.add('ward');break;
       case 'empty':break;
       case 'kill':delay=.95;break;

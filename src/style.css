@@ -55,6 +55,7 @@ h1, h2, p, figure, dl, dd { margin: 0; }
 .folio { display: flex; gap: 14px; justify-content: space-between; align-items: center; color: #e7d7b3; font-size: 9px; font-weight: 750; letter-spacing: .17em; }
 .folio i { flex: 1; height: 1px; background: #ead8a643; }
 .title-sound { flex: none; min-height: 44px; margin-block: -9px; padding: 0; border: 0; background: none; color: var(--gold); font-size: 10px; font-weight: 700; }
+.title-screen:has(.title-note[data-tap]) { cursor: pointer; }
 .title-sound:hover { color: #fff3cb; }
 .title-center { width: min(100%, 540px); margin: auto; padding: clamp(45px, 13vh, 130px) 0 18px; text-align: center; }
 .title-kicker { color: #e4c694; font-size: clamp(8px, 2.25vw, 12px); font-weight: 700; letter-spacing: .24em; margin-bottom: 14px; text-shadow: 0 1px 5px black; }
@@ -144,6 +145,12 @@ h1, h2, p, figure, dl, dd { margin: 0; }
 .meter { height: 4px; background: #e1dbbd26; border-radius: 9px; overflow: hidden; }
 .meter i, .xp-rule i { height: 100%; display: block; transition: width 95ms linear; }
 .hp i { background: linear-gradient(90deg, #a34848, #eea18e); }
+.identity .player-heal { flex: none; color: #a4ffbd; text-shadow: 0 0 8px #52ef92bb; font-weight: 850; white-space: nowrap; }
+.hp i { position: relative; }
+.heal-glow { position: absolute; inset: 0; background: linear-gradient(90deg, #32b777, #d6ffe2, #32b777); background-size: 200% 100%; animation: mend-bar .9s ease-out both; }
+.vitals:has(.player-heal) { border-color: #7fedab; box-shadow: inset 0 0 18px #3cd78832, 0 0 10px #62ff9938; }
+.vitals:has(.player-heal) .meter-row:has(.hp) { color: #aaffc8; }
+@keyframes mend-bar { 0% { background-position: 100% 0; } 60% { opacity: 1; } 100% { opacity: 0; background-position: 0 0; } }
 .mp i { background: linear-gradient(90deg, #4e6eae, #adceff); }
 .xp-rule { margin-top: 3px; height: 2px; background: #ebd29d2b; }
 .xp-rule i { background: var(--gold); }
@@ -175,6 +182,7 @@ h1, h2, p, figure, dl, dd { margin: 0; }
 #fx, #numbers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .float { position: absolute; top: 35%; left: 55%; text-shadow: 0 1px 3px #080a07, 0 0 7px #111; font-size: clamp(18px, 6vw, 30px); font-weight: 850; animation: rise .8s ease-out both; white-space: nowrap; }
 .float.incoming { top: 62%; left: 19%; }
+.float.player-damage { top: 88%; left: 50%; translate: -50% 0; font-size: clamp(16px,5vw,25px); }
 .float.seal-float { top: 18%; left: 50%; translate: -50% 0; padding: 2px 6px; background: #080e0ce6; font-size: clamp(11px, 3vw, 14px); letter-spacing: .035em; }
 .float { -webkit-text-stroke: 2px #0e0b07; paint-order: stroke fill; line-height: 1.15; }
 .float.outgoing { top: 43%; }

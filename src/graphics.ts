@@ -1,10 +1,10 @@
 import { HEROES, SEALS, type HeroId, type Strike } from './content.ts';
 
 type BladeVariant = 0 | 1 | 2;
-type Effect = {kind: Strike | 'haste' | 'surge' | 'fury' | 'heal' | 'hurt' | 'seal' | 'guard' | 'ward' | 'enemy-heal' | 'drain' | 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain'; start: number; seeds: number[]; blade: BladeVariant};
+type Effect = {kind: Strike | 'haste' | 'surge' | 'fury' | 'hurt' | 'seal' | 'guard' | 'ward' | 'enemy-heal' | 'drain' | 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain'; start: number; seeds: number[]; blade: BladeVariant};
 const COLORS: Record<Effect['kind'], string> = {
   steel: '#ffe6ba', ember: '#ff924c', rime: '#9fe9ff', storm: '#d1adff', haste: '#ffe1a0', surge: '#d4adff', fury: '#ffa58b',
-  heal: '#9effc1', hurt: '#ff604d', seal: '#ffe4a3', guard: '#ffe4a3', ward: '#9fe6c0', 'enemy-heal': '#9effc1', drain: '#ed92bf', 'enemy-ember': '#ff924c', 'enemy-rime': '#9fe9ff', 'enemy-storm': '#d1adff', 'enemy-drain': '#ed92bf'
+  hurt: '#ff604d', seal: '#ffe4a3', guard: '#ffe4a3', ward: '#9fe6c0', 'enemy-heal': '#9effc1', drain: '#ed92bf', 'enemy-ember': '#ff924c', 'enemy-rime': '#9fe9ff', 'enemy-storm': '#d1adff', 'enemy-drain': '#ed92bf'
 };
 
 const BLADE_DURATION: Record<HeroId, number> = {
@@ -113,9 +113,9 @@ function bolt(ctx: Brush, t: number, ice: boolean, incoming: boolean, seeds: num
   const burst = Math.max(0, (t - .30) / .70);
   const color = ice ? '#4acbff' : '#ff5714';
   ctx.save();
-  ctx.rotate(incoming ? -1.92 : .86);
-  ctx.translate(.54 * (1 - travel), 0);
-  const tail = .32 * (1 - burst) ** 3;
+  ctx.rotate(incoming ? -Math.PI / 2 : .86);
+  if (!incoming) ctx.translate(.54 * (1 - travel), 0);
+  const tail = .32 * (1 - burst) ** 3 * (incoming ? travel : 1);
   if (tail > .005) {
     const trail = ctx.createLinearGradient(0, 0, tail, 0);
     trail.addColorStop(0, ice ? '#b9ffff' : '#fff3a1');
@@ -161,11 +161,10 @@ function bolt(ctx: Brush, t: number, ice: boolean, incoming: boolean, seeds: num
   }
 }
 
-function lightning(ctx: Brush, t: number, seeds: number[], incoming: boolean): void {
-  const start = incoming ? -.38 : -.49;
+function lightning(ctx: Brush, t: number, seeds: number[], start = -.49): void {
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  let x = -.12;
+  let x = 0;
   ctx.moveTo(x, start);
   for (let j = 1; j <= 10; j++) {
     const y = start * (1 - j / 10);
@@ -187,6 +186,60 @@ function lightning(ctx: Brush, t: number, seeds: number[], incoming: boolean): v
     ctx.rotate(TAU / 3);
     ctx.beginPath(); ctx.arc(0, 0, .08 + t * .24, 0, 1.7); ctx.stroke();
   }
+}
+
+// The player is the camera. The enemy casts from its torso into the
+// foreground. Use the actual stage height so the path also fits tall phones.
+export function incomingPath(t: number, height: number, size: number) {
+  const travel = Math.min(1, t / .5);
+  const depth = travel * (.43 + .57 * travel);
+  return {travel, y: height * (.44 + .46 * depth), scale: size * (.35 + 1.26 * depth)};
+}
+
+function incomingSpell(ctx: Brush, e: Effect, t: number, w: number, h: number, size: number): void {
+  const {travel, y, scale} = incomingPath(t, h, size);
+  const x = w / 2, burst = Math.max(0, t * 2 - 1);
+  ctx.globalAlpha = 1 - burst;
+  ctx.save();
+  ctx.translate(x, y);
+  if (e.kind === 'enemy-storm') {
+    ctx.scale(size, size);
+    lightning(ctx, t, e.seeds, (.44 * h - y) / size);
+  } else if (e.kind === 'enemy-drain') {
+    light(ctx, 0, 0, scale * .095, '#eb307b');
+  } else {
+    ctx.scale(scale, scale);
+    bolt(ctx, .30 * travel + .70 * burst, e.kind === 'enemy-rime', true, e.seeds);
+  }
+  ctx.restore();
+  if (burst > 0) {
+    // A coloured impact on the near edge, well clear of action buttons.
+    const color = COLORS[e.kind];
+    const glow = ctx.createRadialGradient(x, h, 0, x, h, size * (.24 + .47 * burst));
+    glow.addColorStop(0, color + 'c0'); glow.addColorStop(1, color + '00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+// Keep the player's gain in the hero HUD, independently of incoming damage
+// and enemy restoration. Repeated casts replace the last number in place.
+export function showPlayerHeal(fill: HTMLElement, amount: string, animate = true): void {
+  const identity = fill.closest('.vitals')!.querySelector('.identity')!;
+  const label = document.createElement('span');
+  label.className = 'player-heal';
+  label.textContent = '+' + amount + ' HP';
+  label.setAttribute('role', 'status');
+  identity.querySelector('.player-heal')?.remove();
+  identity.insertBefore(label, identity.lastElementChild);
+  const glow = document.createElement('span');
+  glow.className = 'heal-glow';
+  glow.setAttribute('aria-hidden', 'true');
+  if (animate) {
+    fill.querySelector('.heal-glow')?.remove();
+    fill.append(glow);
+  }
+  window.setTimeout(() => { label.remove(); glow.remove(); }, 900);
 }
 
 function restoration(ctx: Brush, t: number, seeds: number[]): void {
@@ -270,11 +323,11 @@ export class Effects {
     const size = Math.min(w, h);
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i]!;
-      const duration = ['heal', 'enemy-heal', 'drain', 'ward'].includes(e.kind) ? 800 : e.kind === 'steel' ? BLADE_DURATION[this.hero] : 490;
+      const incoming = e.kind.startsWith('enemy-') && e.kind !== 'enemy-heal';
+      const duration = incoming ? 580 : ['enemy-heal', 'drain', 'ward'].includes(e.kind) ? 800 : e.kind === 'steel' ? BLADE_DURATION[this.hero] : 490;
       const t = Math.max(0, (now - e.start) / duration);
       if (t >= 1) { effects.splice(i, 1); continue; }
-      const incoming = e.kind.startsWith('enemy-') && e.kind !== 'enemy-heal';
-      const x = w * .5, y = h * (incoming || e.kind === 'heal' ? .75 : .49);
+      const x = w * .5, y = h * .49;
       const a = 1 - t;
       const color = e.kind === 'steel' ? HEROES[this.hero].color : COLORS[e.kind];
       ctx.save();
@@ -283,8 +336,8 @@ export class Effects {
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.globalAlpha = a;
-      if (e.kind === 'enemy-drain') {
-        light(ctx, x, h * (.35 + Math.min(1, t * 2) * .4), size * .09, color);
+      if (incoming) {
+        incomingSpell(ctx, e, t, w, h, size);
       } else if (e.kind === 'haste' || e.kind === 'surge' || e.kind === 'fury') {
         ctx.translate(x, h * .72);
         ctx.lineWidth = 2 * a; ctx.shadowColor = color; ctx.shadowBlur = 14;
@@ -308,8 +361,14 @@ export class Effects {
         ctx.beginPath(); ctx.moveTo(0, -.8); ctx.lineTo(.6, -.5); ctx.lineTo(.5, .25); ctx.quadraticCurveTo(.3, .6, 0, .8); ctx.quadraticCurveTo(-.3, .6, -.5, .25); ctx.lineTo(-.6, -.5); ctx.closePath(); ctx.stroke();
         ctx.restore(); continue;
       } else if (e.kind === 'drain') {
-        ctx.lineWidth = 2 * a;
-        ctx.beginPath(); ctx.moveTo(x, h * .8); ctx.bezierCurveTo(x - size * .3, h * .6, x + size * .3, h * .6, x, h * .35); ctx.stroke();
+        // Life Drain returns health to the caster after the outgoing hit.
+        if (t > .36) {
+          const u = (t - .36) / .64;
+          ctx.globalAlpha = Math.sin(Math.PI * u);
+          for (const side of [-1, 1]) {
+            light(ctx, x + side * size * .14 * Math.sin(Math.PI * u), h * (.9 - .46 * u), size * .07, color);
+          }
+        }
       } else if (e.kind === 'hurt') {
         // Fade to transparency on all four canvas boundaries.
         for (const side of [.1, .9]) {
@@ -334,10 +393,10 @@ export class Effects {
             break;
           }
           case 'steel': case 'seal': sparks(ctx, t, e, color); break;
-          case 'heal': case 'enemy-heal': restoration(ctx, t, e.seeds); break;
-          case 'storm': case 'enemy-storm': lightning(ctx, t, e.seeds, incoming); break;
-          case 'ember': case 'enemy-ember': case 'rime': case 'enemy-rime':
-            bolt(ctx, t, e.kind.endsWith('rime'), incoming, e.seeds);
+          case 'enemy-heal': restoration(ctx, t, e.seeds); break;
+          case 'storm': lightning(ctx, t, e.seeds); break;
+          case 'ember': case 'rime':
+            bolt(ctx, t, e.kind === 'rime', false, e.seeds);
             break;
         }
       }

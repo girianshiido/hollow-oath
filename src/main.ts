@@ -18,7 +18,7 @@ import {
   type Gear, type GearSlot, type HeroId, type SpellId, type Stats
 } from './content.ts';
 import { actionSpellCost, needsSupportChoice, chooseSupport, finishInterlude, activeSeal, enemyAffinity, enemyStage, nextEnemyMove, availableEssence, Battle, buyGear, buySpell, canShop, equipGear, knownRank, newRun, newRunId, preparedSpellCost, resumeWave, stats, workshopPrice, purchasePrice, weaponRank, wavePower, type BattleEvent, type Run } from './engine.ts';
-import { Effects, strikeColor } from './graphics.ts';
+import { Effects, showPlayerHeal, strikeColor } from './graphics.ts';
 import { icon } from './icons.ts';
 import {mountSpriteTest} from './sprite-test.ts';
 import { achievementHistory, decode, deleteSlot, listSlots, readSlot, serialize, writeSlot, type Save } from './saves.ts';
@@ -135,7 +135,7 @@ function title(): void {
       <p class="title-kicker">THE CHRONICLE OF THE HOLLOW</p>
       <h1>HOLLOW<span>OATH</span></h1>
       <div class="title-rule" aria-hidden="true">${icon('mark')}</div>
-      <p class="title-note">Break the seals. Outlive the dark.</p>
+      <p class="title-note" id="title-note">Break the seals. Outlive the dark.</p>
       <div class="title-actions">
         <button class="primary" data-action="new">New Game ${icon('next')}</button>
         <button class="secondary" data-action="load">Load Game ${symbol('◇')}</button>
@@ -153,12 +153,26 @@ function title(): void {
   </main>`);
   renderUpdates();
   renderInstall();
+  startTitleSound();
+}
+
+function startTitleSound(): void {
+  // resume() can remain pending until the next trusted input. Never gate
+  // navigation on that promise, and retry within the gesture itself.
+  void unlockAudio().then(renderTitleSound);
   renderTitleSound();
 }
 
 function renderTitleSound(): void {
   const button = document.querySelector('#title-sound');
-  if (button) button.textContent = audioActive() ? 'Mute all sound' : 'Enable sound';
+  if (!button) return;
+  const {muted, musicVolume} = audioSettings();
+  const active = audioActive();
+  button.textContent = active ? 'Mute all sound' : 'Enable sound';
+  const hint = find('title-note');
+  const needsTap = !active && !muted && musicVolume > 0;
+  hint.toggleAttribute('data-tap', needsTap);
+  hint.textContent = needsTap ? 'Tap anywhere for music' : 'Break the seals. Outlive the dark.';
 }
 async function toggleTitleSound(): Promise<void> {
   const {muted, musicVolume, effectsVolume} = audioSettings();
@@ -264,6 +278,7 @@ function close(): void {
 
 function help(): void {
   openDialog('help', 'The field guide', `<div class="guide">
+    <p><strong>First-person view.</strong> You face the monster. Enemy spells fly towards you at the bottom of the screen. Mend restores your HP in the top panel.</p>
     <p><strong>Auto combat.</strong> Both sides strike independently. Twice the Speed means twice the attack rate. Steel tests Defense. Sorcery tests Magic Defense. Attack damage varies by ±12%. Each weapon rank below the wave halves offensive power; a weapon at the current wave rank restores full power. This affects both steel and damaging spells, while Mend and Aegis keep their normal effects.</p>
     <p><strong>Six actions.</strong> Tap the sword or one of five spells to select automatic attacks. Hold a spell to pause and read its level, cost and effects. On a keyboard, keys 1–6 select actions; Shift+Enter on a spell opens details. Low MP returns you to steel. The fifth spell slot stays empty through wave 4. After Chapter I, permanently choose Aegis, Haste, Arcane Surge or Battle Fury for this adventure. Support spells cast once and return to steel; their charges remain when you change actions. Upgrade your chosen power at the Workshop after a defeat.</p>
     <p><strong>The Chronicle.</strong> After each chapter guardian, an illustrated interlude pauses combat until you continue. Tap the chapter title and book at the top of the arena to reread unlocked entries. Reading never consumes buff charges or combat time.</p>
@@ -683,15 +698,15 @@ function battleEvent(event: BattleEvent): void {
     case 'enemy-heal':
       void playSound('heal');
       if (!reduced.matches) effects?.add(event.drain ? 'drain' : 'enemy-heal');
-      pop('+' + fmt(event.amount) + ' HP', '#9effc1', 'enemy-heal-number');
+      pop('Foe +' + fmt(event.amount) + ' HP', '#9effc1', 'enemy-heal-number');
       break;
     case 'hurt':
       void playSound(event.move === 'steel' || event.move === 'heavy' ? 'hurt' : event.move === 'drain' ? 'hurt' : event.move === 'mend' ? 'heal' : event.move);
       if (!reduced.matches && event.arcane) effects?.add('enemy-' + (event.move === 'drain' ? 'drain' : event.move) as 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain');
       const effectsTaken = [event.move === 'rime' ? 'SLOWED' : '', event.blocked ? 'AEGIS −' + fmt(event.blocked) : ''].filter(Boolean);
       if (effectsTaken.length) pop(effectsTaken.join(' · '), '#9fe6c0', 'seal-float');
-      if (!reduced.matches) effects?.add('hurt');
-      pop('−' + fmt(event.damage) + ' HP', event.arcane ? '#e6adff' : '#ff9584', 'incoming');
+      if (!reduced.matches && !event.arcane) effects?.add('hurt');
+      pop('−' + fmt(event.damage) + ' HP', event.arcane ? '#e6adff' : '#ff9584', 'player-damage');
       animate('lunging');
       break;
     case 'seal':
@@ -714,8 +729,7 @@ function battleEvent(event: BattleEvent): void {
     }
     case 'heal':
       void playSound('heal');
-      if (!reduced.matches) effects?.add('heal');
-      pop('+' + fmt(event.amount) + ' HP', '#a4ffc0', 'incoming');
+      showPlayerHeal(find('hp-fill'), fmt(event.amount));
       break;
     case 'ward':
       void playSound('heal');
@@ -1244,6 +1258,7 @@ app.addEventListener('change', event => {
 });
 app.addEventListener('click', event => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
+  if (!target && screen === 'title' && !audioActive()) startTitleSound();
   if (!target || target.disabled) return;
   const {action, id} = target.dataset;
   if (action !== 'title-sound') void unlockAudio().then(renderTitleSound);
@@ -1390,7 +1405,9 @@ app.addEventListener('click', event => {
 });
 
 window.addEventListener('keydown', event => {
-  if (event.repeat || screen !== 'arena' || dialogKind || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.repeat || dialogKind || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (screen === 'title' && !audioActive() && !(event.target instanceof HTMLButtonElement)) startTitleSound();
+  if (screen !== 'arena') return;
   void unlockAudio();
   if (event.key === '1') mode('steel');
   const index = Number(event.key) - 2;
@@ -1402,7 +1419,8 @@ window.addEventListener('keydown', event => {
   if (event.key === 'Escape') options();
 });
 document.addEventListener('visibilitychange', () => {
-  backgroundAudio();
+  if (!document.hidden && screen === 'title') startTitleSound();
+  else backgroundAudio();
   lastFrame = 0;
   if (document.hidden && battle) save();
 });
