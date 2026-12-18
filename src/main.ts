@@ -1,3 +1,4 @@
+import {mountBestiary} from './bestiary-view.ts';
 import { arenaMusic } from './score.ts';
 import { Atmosphere } from './scenery.ts';
 import { compareGear, weaponAdvice } from './camp.ts';
@@ -1460,5 +1461,7 @@ function frame(now: number): void {
   if (dirty && now >= nextSave) save();
 }
 installGameGestures();
-if(new URLSearchParams(location.search).get('sprite-test')==='pikeman')void mountSpriteTest(app);
+const rehearsal = new URLSearchParams(location.search).get('sprite-test');
+if(rehearsal==='bestiary'){screen='rehearsal';void mountBestiary(app,art);}
+else if(rehearsal==='pikeman')void mountSpriteTest(app);
 else {title();requestAnimationFrame(frame);}

@@ -576,3 +576,25 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 }
 .camp-store .gear-row { scroll-margin-block: 84px 10px; }
 .camp-store .gear-row .compact { min-height: 44px; }
+
+/* The Living Bestiary, isolated preview wave */
+.bestiary .wave-title .kicker { font-size: 9px; }
+.bestiary .enemy-header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
+.bestiary .enemy-header .round { background: #0e130eb8; }
+.bestiary .enemy-header h1 { font-size: clamp(20px,5.6vw,32px); }
+.bestiary .enemy-figure { inset: 0; }
+.bestiary .identity { font-size: clamp(8px,2.4vw,10px); }
+.bestiary .ground { bottom: 3%; }
+#demo-sprite { display: block; position: absolute; filter: drop-shadow(0 6px 6px #030604c4) brightness(var(--flash,1)); }
+#demo-fx, #demo-numbers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.bestiary.half-speed .float { animation-duration: 1.6s; }
+#demo-caption { font-size: 11px; color: #efdeb8; text-align: center; letter-spacing: .12em; text-transform: uppercase; }
+.demo-tools, .demo-stills { display: flex; gap: 4px; }
+.demo-tools { margin: 3px auto 6px; }
+.demo-tools button, .demo-stills button { background: #121b16e6; border: 1px solid #e8c78855; flex: 1; padding: 0; font-size: 13px; min-height: 44px; }
+.demo-tools button[aria-pressed=true], .demo-stills button[aria-pressed=true] { color: #ffe09f; background: #352f20; border-color: #dbb977; }
+.demo-stills button { min-height: 54px; }
+.bestiary [data-demo=effects] { --spell: #e7d8b7; }
+.bestiary [data-demo=effects][aria-pressed=false] { opacity: .63; text-decoration: line-through; }
+#demo-list { margin-top: 16px; }
+@media(max-height:500px) { .demo-stills button { min-height: 48px; } }

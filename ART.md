@@ -79,3 +79,9 @@ Four original portrait illustrations generated with the built-in ImageGen tool a
 - VIII · `throne.webp` — broken Gothic tracery, torn crimson banners, a distant empty throne and suspended fragments over black marble.
 
 `src/scenery.ts` defines framing, lighting and weather for the 32 waves. Weather is drawn behind the monster, separately from the spell and weapon effects in `src/graphics.ts`. Both respect reduced motion.
+
+## The Living Bestiary
+
+The isolated preview uses four transparent 1536 × 1024 WebP sheets. Each row has three 512-pixel cells. Top row contains rest, breath and windup. Bottom row contains attack, recoil and defeat, except for the stag whose last cell shows its invocation. The stag's defeat uses a separate 512-square file. The reference sprites (foe-1, foe-2, foe-12, boss-1) remain available for the Original toggle and unchanged in campaign play.
+
+The sheets were drawn as groups of poses from their corresponding reference, with consistent perspective and grounded feet. Mossfang crouches and pounces. The pikeman lifts his weapon to the viewer's left and finishes the chop low on the right. The wraith draws back its lantern before presenting it toward the player. The stag keeps a rooted base while its branches, hands and lanterns move. Its fallen pose shows the head bowed and the lanterns extinguished. Frame anchors and animation timing live in src/bestiary.ts.

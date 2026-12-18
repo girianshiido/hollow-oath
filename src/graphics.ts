@@ -328,11 +328,11 @@ export class Effects {
     this.canvas.height = Math.round(this.height * dpr);
     this.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  add(kind: Effect['kind']): void {
+  add(kind: Effect['kind'], start = performance.now()): void {
     // Keep visual variation independent of damage and loot rolls.
     const phase = ++this.sequence * .618034;
     const seeds = Array.from({length: 16}, (_, i) => Math.abs(Math.sin(phase + i * 41.3) * 43758.55) % 1);
-    this.effects.push({kind, start: performance.now(), seeds, blade: this.nextBlade});
+    this.effects.push({kind, start, seeds, blade: this.nextBlade});
     if (kind === 'steel') this.nextBlade = ((this.nextBlade + 1) % 3) as BladeVariant;
   }
   draw(now: number): void {
