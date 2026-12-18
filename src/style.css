@@ -112,10 +112,26 @@ h1, h2, p, figure, dl, dd { margin: 0; }
 .file-row svg { width: 17px; color: var(--gold); }
 
 .arena { height: 100svh; height: 100dvh; min-height: 430px; display: grid; grid-template-rows: auto auto auto minmax(0,1fr) auto; overflow: hidden; padding: max(5px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(9px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
-.world { position: absolute; z-index: -2; inset: 0; background: #17231f; overflow: hidden; pointer-events: none; }
+.world { position: absolute; z-index: -2; inset: 0; overflow: hidden; pointer-events: none;
+  background: #17231f radial-gradient(ellipse at var(--focus, 50%) 50%, var(--glow, #41574e), transparent 70%);
+}
 .world::before, .world::after { content: ''; position: absolute; inset: 0; }
-.world::before { background: var(--arena-art) 50% 50%/cover; filter: hue-rotate(calc(var(--sky, 0) * 1deg)); }
-.world::after { background: linear-gradient(180deg, #0b100ff5 0%, #101613f0 14%, #131b17a0 36%, #141b1354 60%, #0b100df0 92%); }
+.world::before { opacity: .89; background: var(--arena-art) var(--focus, 50%) 56%/cover; filter: hue-rotate(calc(var(--sky, 0) * 1deg)); }
+/* Let the landscape show through between the two HUD zones. */
+.world::after {
+  background: linear-gradient(#0b100ff7, #101613de 16%, #10161355 38%, #12151022 55%, #080e0c47 70%, #0b100df5 90%),
+    radial-gradient(ellipse at 50% 55%, transparent 46%, #040c0b70);
+}
+#weather { position: absolute; inset: 20% 0 12%; width: 100%; height: 68%; mask-image: linear-gradient(transparent, black 24%, black 81%, transparent); }
+.arena .enemy-header, .arena .battle-foot { position: relative; isolation: isolate; text-shadow: 0 1px 3px #030604; }
+.arena .enemy-header::before, .arena .battle-foot::before {
+  content: ''; pointer-events: none; position: absolute; z-index: -1;
+  inset: -23px -16% -28px; background: radial-gradient(ellipse, #080e0df7 12%, #090f0dc9 44%, transparent 71%);
+}
+.arena .battle-foot::before { inset: -24px -28% -18%; background: linear-gradient(transparent, #090e0dd6 23%, #0d110fef); mask-image: linear-gradient(90deg, transparent, black 18% 82%, transparent); }
+.chapter-arena .world::after { box-shadow: inset 0 0 12vh color-mix(in srgb, var(--glow) calc(var(--intensity, .18) * 100%), transparent); transition: box-shadow 1.3s ease; }
+.chapter-arena .sigil svg { color: #ffe0a95c; }
+@media (prefers-reduced-motion: reduce) { #weather, #fx { display: none; } }
 .battle-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; width: 100%; max-width: 610px; margin-inline: auto; }
 .wave-title { text-align: center; min-width: 0; }
 .wave-title strong { display: block; color: #f6e9d0; font: normal clamp(17px, 5.25vw, 25px)/1.1 var(--serif); }

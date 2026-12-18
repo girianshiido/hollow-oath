@@ -1,10 +1,10 @@
 import { HEROES, SEALS, type HeroId, type Strike } from './content.ts';
 
 type BladeVariant = 0 | 1 | 2;
-type Effect = {kind: Strike | 'haste' | 'surge' | 'fury' | 'heal' | 'hurt' | 'seal' | 'ward' | 'enemy-heal' | 'drain' | 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain'; start: number; seeds: number[]; blade: BladeVariant};
+type Effect = {kind: Strike | 'haste' | 'surge' | 'fury' | 'heal' | 'hurt' | 'seal' | 'guard' | 'ward' | 'enemy-heal' | 'drain' | 'enemy-ember' | 'enemy-rime' | 'enemy-storm' | 'enemy-drain'; start: number; seeds: number[]; blade: BladeVariant};
 const COLORS: Record<Effect['kind'], string> = {
   steel: '#ffe6ba', ember: '#ff924c', rime: '#9fe9ff', storm: '#d1adff', haste: '#ffe1a0', surge: '#d4adff', fury: '#ffa58b',
-  heal: '#9effc1', hurt: '#ff604d', seal: '#ffe4a3', ward: '#9fe6c0', 'enemy-heal': '#9effc1', drain: '#ed92bf', 'enemy-ember': '#ff924c', 'enemy-rime': '#9fe9ff', 'enemy-storm': '#d1adff', 'enemy-drain': '#ed92bf'
+  heal: '#9effc1', hurt: '#ff604d', seal: '#ffe4a3', guard: '#ffe4a3', ward: '#9fe6c0', 'enemy-heal': '#9effc1', drain: '#ed92bf', 'enemy-ember': '#ff924c', 'enemy-rime': '#9fe9ff', 'enemy-storm': '#d1adff', 'enemy-drain': '#ed92bf'
 };
 
 const BLADE_DURATION: Record<HeroId, number> = {
@@ -94,10 +94,145 @@ function drawBlade(ctx: CanvasRenderingContext2D, hero: HeroId, variant: BladeVa
   ctx.restore();
 }
 
+const TAU = Math.PI * 2;
+type Brush = CanvasRenderingContext2D;
+
+function light(ctx: Brush, x: number, y: number, radius: number, color: string): void {
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  halo.addColorStop(0, '#fffde9');
+  halo.addColorStop(.24, color);
+  halo.addColorStop(1, color + '00');
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
+// The spell drawings use a unit square centred on their target. An enemy
+// casts towards the bottom of the screen, the player casts towards the foe.
+function bolt(ctx: Brush, t: number, ice: boolean, incoming: boolean, seeds: number[]): void {
+  const travel = Math.min(1, t / .30);
+  const burst = Math.max(0, (t - .30) / .70);
+  const color = ice ? '#4acbff' : '#ff5714';
+  ctx.save();
+  ctx.rotate(incoming ? -1.92 : .86);
+  ctx.translate(.54 * (1 - travel), 0);
+  const tail = .32 * (1 - burst) ** 3;
+  if (tail > .005) {
+    const trail = ctx.createLinearGradient(0, 0, tail, 0);
+    trail.addColorStop(0, ice ? '#b9ffff' : '#fff3a1');
+    trail.addColorStop(.36, ice ? '#49baffa0' : '#ff6701ea');
+    trail.addColorStop(1, color + '00');
+    ctx.fillStyle = trail;
+    for (let j = -1; j <= 1; j++) {
+      const curve = j * (ice ? .018 : .05 + .025 * Math.sin(t * 19));
+      ctx.beginPath(); ctx.moveTo(0, -.036);
+      ctx.quadraticCurveTo(tail * .4, curve - .025, tail, curve);
+      ctx.quadraticCurveTo(tail * .3, curve + .023, 0, .036); ctx.fill();
+    }
+  }
+  light(ctx, 0, 0, .095 + burst * .14, color);
+  if (ice && burst < .25) {
+    ctx.fillStyle = '#d7fdff'; ctx.beginPath();
+    ctx.moveTo(-.12, 0); ctx.lineTo(.055, -.038); ctx.lineTo(.16, 0); ctx.fill();
+    ctx.fillStyle = '#54aaff'; ctx.beginPath();
+    ctx.moveTo(-.12, 0); ctx.lineTo(.048, .038); ctx.lineTo(.16, 0); ctx.fill();
+  }
+  if (!ice) {
+    ctx.strokeStyle = '#ffae32'; ctx.lineWidth = .006;
+    for (let j = 0; j < 3; j++) {
+      const angle = j * TAU / 3 + t * 9;
+      ctx.beginPath(); ctx.arc(0, 0, .05 + .22 * burst, angle, angle + 1.4); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  if (burst <= 0) return;
+  for (let i = 0; i < seeds.length; i++) {
+    const s = seeds[i]!;
+    ctx.save(); ctx.rotate(i * TAU / seeds.length + s * .23);
+    ctx.translate(.04 + Math.sqrt(burst) * (.11 + s * .24), 0);
+    if (ice) {
+      ctx.rotate(burst * s * 4);
+      ctx.fillStyle = i % 2 ? '#f0ffff' : '#5cdaff';
+      ctx.beginPath(); ctx.moveTo(-.03, 0); ctx.lineTo(.01, -.013);
+      ctx.lineTo(.03 + .03 * s, 0); ctx.lineTo(.01, .006); ctx.fill();
+    } else {
+      light(ctx, 0, 0, (.012 + .06 * s) * (1 - burst), '#ff6912');
+    }
+    ctx.restore();
+  }
+}
+
+function lightning(ctx: Brush, t: number, seeds: number[], incoming: boolean): void {
+  const start = incoming ? -.38 : -.49;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let x = -.12;
+  ctx.moveTo(x, start);
+  for (let j = 1; j <= 10; j++) {
+    const y = start * (1 - j / 10);
+    x = (seeds[j]! - .5) * .22 * (1 - j / 10);
+    ctx.lineTo(x, y);
+    if (j === 3 || j === 6 || j === 8) {
+      const dx = (j === 6 ? -1 : 1) * (.11 + seeds[j + 1]! * .13);
+      ctx.lineTo(x + dx * .65, y + .048); ctx.lineTo(x + dx * .49, y + .055);
+      ctx.lineTo(x + dx, y + .13); ctx.moveTo(x, y);
+    }
+  }
+  for (const [width, tint] of [[.06, '#903eff3a'], [.022, '#be6effba'], [.007, '#fffaff']] as const) {
+    ctx.strokeStyle = tint; ctx.lineWidth = width; ctx.stroke();
+  }
+  light(ctx, 0, 0, .13, '#ae68ff');
+  ctx.strokeStyle = '#dcadff'; ctx.lineWidth = .005;
+  ctx.rotate(t * 1.8);
+  for (let i = 0; i < 3; i++) {
+    ctx.rotate(TAU / 3);
+    ctx.beginPath(); ctx.arc(0, 0, .08 + t * .24, 0, 1.7); ctx.stroke();
+  }
+}
+
+function restoration(ctx: Brush, t: number, seeds: number[]): void {
+  ctx.lineWidth = .006;
+  for (let i = 0; i < 2; i++) {
+    ctx.beginPath(); ctx.ellipse(0, .09 - t * i * .24, .16 + t * .18, .045 + t * .05, 0, 0, TAU);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 10; i++) {
+    const s = seeds[i]!;
+    const x = .27 * Math.sin(2.4 * i + t * 1.5), y = .17 - s * .16 - t * (.16 + s * .28);
+    light(ctx, x, y, .032 + .028 * s, '#32ed98');
+    const r = .012 + .012 * s;
+    ctx.fillStyle = '#e0fff1';
+    ctx.fillRect(x - r, y - .004, r * 2, .008);
+    ctx.fillRect(x - .004, y - r, .008, r * 2);
+  }
+}
+
+function sparks(ctx: Brush, t: number, e: Effect, color: string): void {
+  const seal = e.kind === 'seal';
+  ctx.rotate(e.blade * .6);
+  if (seal) {
+    ctx.lineWidth = .009;
+    for (let j = 0; j < 8; j++) {
+      ctx.rotate(TAU / 8); ctx.beginPath();
+      ctx.arc(0, 0, .125 + .29 * t, t * .2, .77 - t * .25);
+      ctx.stroke();
+    }
+  }
+  light(ctx, 0, 0, .08 * (1 - t), color);
+  for (let j = 0; j < e.seeds.length; j++) {
+    const s = e.seeds[j]!;
+    const d = Math.sqrt(t) * (.11 + .31 * s);
+    ctx.rotate(TAU / e.seeds.length);
+    ctx.fillStyle = j % 3 ? color : '#fffade';
+    ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d - .02, -.006);
+    ctx.lineTo(d - (.025 + .065 * s) * (1 - t), 0); ctx.lineTo(d - .02, .004); ctx.fill();
+  }
+}
+
 export class Effects {
   private canvas: HTMLCanvasElement;
   private hero: HeroId;
   private nextBlade: BladeVariant = 0;
+  private sequence = 0;
   private ctx: CanvasRenderingContext2D | null;
   private effects: Effect[] = [];
   private width = 0;
@@ -122,12 +257,15 @@ export class Effects {
     this.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   add(kind: Effect['kind']): void {
-    this.effects.push({kind, start: performance.now(), seeds: Array.from({length: 16}, () => Math.random()), blade: this.nextBlade});
+    // Keep visual variation independent of damage and loot rolls.
+    const phase = ++this.sequence * .618034;
+    const seeds = Array.from({length: 16}, (_, i) => Math.abs(Math.sin(phase + i * 41.3) * 43758.55) % 1);
+    this.effects.push({kind, start: performance.now(), seeds, blade: this.nextBlade});
     if (kind === 'steel') this.nextBlade = ((this.nextBlade + 1) % 3) as BladeVariant;
   }
   draw(now: number): void {
     const {ctx, width: w, height: h, effects} = this;
-    if (!ctx || !effects.length) return;
+    if (!ctx || !effects.length || !w || !h) return;
     ctx.clearRect(0, 0, w, h);
     const size = Math.min(w, h);
     for (let i = effects.length - 1; i >= 0; i--) {
@@ -135,7 +273,8 @@ export class Effects {
       const duration = ['heal', 'enemy-heal', 'drain', 'ward'].includes(e.kind) ? 800 : e.kind === 'steel' ? BLADE_DURATION[this.hero] : 490;
       const t = Math.max(0, (now - e.start) / duration);
       if (t >= 1) { effects.splice(i, 1); continue; }
-      const x = w * 0.5, y = h * (e.kind === 'heal' ? 0.75 : 0.49);
+      const incoming = e.kind.startsWith('enemy-') && e.kind !== 'enemy-heal';
+      const x = w * .5, y = h * (incoming || e.kind === 'heal' ? .75 : .49);
       const a = 1 - t;
       const color = e.kind === 'steel' ? HEROES[this.hero].color : COLORS[e.kind];
       ctx.save();
@@ -144,13 +283,8 @@ export class Effects {
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.globalAlpha = a;
-      if (e.kind.startsWith('enemy-') && e.kind !== 'enemy-heal') {
-        const py = h * (.22 + Math.min(1, t * 2) * .58);
-        ctx.shadowColor = color; ctx.shadowBlur = 18;
-        ctx.lineWidth = 3 * a;
-        ctx.beginPath(); ctx.moveTo(x - size * .09, py - size * .15);
-        ctx.lineTo(x + size * .05, py - size * .07); ctx.lineTo(x - size * .04, py); ctx.lineTo(x, py + size * .08); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, py, size * (.025 + t * .035), 0, Math.PI * 2); ctx.stroke();
+      if (e.kind === 'enemy-drain') {
+        light(ctx, x, h * (.35 + Math.min(1, t * 2) * .4), size * .09, color);
       } else if (e.kind === 'haste' || e.kind === 'surge' || e.kind === 'fury') {
         ctx.translate(x, h * .72);
         ctx.lineWidth = 2 * a; ctx.shadowColor = color; ctx.shadowBlur = 14;
@@ -176,51 +310,35 @@ export class Effects {
       } else if (e.kind === 'drain') {
         ctx.lineWidth = 2 * a;
         ctx.beginPath(); ctx.moveTo(x, h * .8); ctx.bezierCurveTo(x - size * .3, h * .6, x + size * .3, h * .6, x, h * .35); ctx.stroke();
-      } else if (e.kind === 'steel') {
-        drawBlade(ctx, this.hero, e.blade, x, y, size, t, color);
-      } else if (e.kind === 'storm') {
-        ctx.lineWidth = 3 * a;
-        ctx.shadowColor = color; ctx.shadowBlur = 18;
-        for (let j = 0; j < 3; j++) {
-          ctx.beginPath();
-          ctx.moveTo(x + (j - 1) * size * 0.13, 0);
-          for (let k = 1; k <= 6; k++) ctx.lineTo(x + (e.seeds[j * 4 + k]! - 0.5) * size * 0.38, y * k / 6);
-          ctx.lineTo(x, y);
-          ctx.stroke();
+      } else if (e.kind === 'hurt') {
+        // Fade to transparency on all four canvas boundaries.
+        for (const side of [.1, .9]) {
+          ctx.save(); ctx.translate(w * side, h * .59); ctx.scale(w * .1, h * .4);
+          const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+          glow.addColorStop(0, '#ff342688'); glow.addColorStop(1, '#ff332600');
+          ctx.fillStyle = glow; ctx.fillRect(-1, -1, 2, 2);
+          ctx.restore();
         }
-      } else if (e.kind === 'ember' || e.kind === 'rime') {
-        const travel = Math.min(t / 0.43, 1);
-        const px = x + (1 - travel) * size * 0.41;
-        const py = y + (1 - travel) * size * 0.51;
-        const r = Math.max(1, size * (0.037 + (travel === 1 ? 0.19 * (t - 0.43) : 0)));
-        if (e.kind === 'ember') {
-          const glow = ctx.createRadialGradient(px, py, 1, px, py, r);
-          glow.addColorStop(0, '#fff4b5'); glow.addColorStop(0.45, '#ff843b'); glow.addColorStop(1, '#fe481600');
-          ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
-        } else {
-          ctx.lineWidth = 4 * a;
-          ctx.shadowColor = color; ctx.shadowBlur = 14;
-          ctx.beginPath(); ctx.moveTo(px - r, py - r); ctx.lineTo(px + r * 1.6, py + r * 1.8); ctx.stroke();
-        }
-      } else if (e.kind === 'seal' || e.kind === 'heal' || e.kind === 'enemy-heal') {
-        ctx.lineWidth = 1.8 * a;
-        ctx.beginPath();
-        ctx.ellipse(x, y, size * (0.11 + t * 0.4), size * (0.08 + t * 0.28), 0, 0, Math.PI * 2);
-        ctx.stroke();
       } else {
-        const glow = ctx.createRadialGradient(x, y, size * 0.2, x, y, Math.max(w, h) * 0.71);
-        glow.addColorStop(0, '#ff332600'); glow.addColorStop(1, '#ff33265c');
-        ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
-      }
-      if (e.kind !== 'hurt') {
-        ctx.fillStyle = color;
-        for (let j = 0; j < e.seeds.length; j++) {
-          const seed = e.seeds[j]!;
-          const angle = j / e.seeds.length * Math.PI * 2;
-          const distance = size * t * (0.15 + seed * 0.3);
-          const xx = x + Math.cos(angle) * distance;
-          const yy = y + Math.sin(angle) * distance - (e.kind === 'heal' ? t * size * 0.35 : 0);
-          ctx.fillRect(xx, yy, 1 + seed * 3 * a, 1 + seed * 3 * a);
+        if (e.kind === 'steel') drawBlade(ctx, this.hero, e.blade, x, y, size, t, color);
+        ctx.translate(x, y);
+        ctx.scale(size, size);
+        switch (e.kind) {
+          case 'guard': {
+            const r = .25 - .1 * Math.min(1, t * 3);
+            ctx.lineWidth = .008;
+            ctx.beginPath();
+            for (let j = 0; j < 6; j++) ctx.lineTo(r * Math.sin(j * TAU / 6), r * Math.cos(j * TAU / 6));
+            ctx.closePath(); ctx.stroke();
+            ctx.fillStyle = '#ffcb5933'; ctx.fill();
+            break;
+          }
+          case 'steel': case 'seal': sparks(ctx, t, e, color); break;
+          case 'heal': case 'enemy-heal': restoration(ctx, t, e.seeds); break;
+          case 'storm': case 'enemy-storm': lightning(ctx, t, e.seeds, incoming); break;
+          case 'ember': case 'enemy-ember': case 'rime': case 'enemy-rime':
+            bolt(ctx, t, e.kind.endsWith('rime'), incoming, e.seeds);
+            break;
         }
       }
       ctx.restore();

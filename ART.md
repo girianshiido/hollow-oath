@@ -69,3 +69,13 @@ Use case: stylized-concept. Create one game sprite atlas for the existing dark f
 
 Use case: stylized-concept. Create one game sprite atlas for the existing dark fantasy JRPG Hollow Oath. Exactly FOUR distinct full-body creature sprites on truly transparent alpha, arranged as a strict 2x2 equal-cell square grid. Each character well centered inside its own cell, totally isolated, with 12% empty margins on ALL sides. Upper left: a sinister porcelain plague effigy with a cracked long beaked mask, folded white ceramic mantle and brass articulated legs, carrying a censer. Upper right: an armored black-and-vermilion koi demon suspended in a sinuous flying spiral, edged with long flowing fins and copper blades, fully visible. Lower left: a floating many-legged blind moth oracle with moth-wing cloak, hooded silhouette, iridescent purple eyespots and a trapped candle flame between its legs. Lower right: an imposing jade basalt centaur sentinel with a cracked antler mask, long braided chain mane and broad ceremonial glaive, standing side-on facing the viewer. Professional serious Japanese seinen fantasy manga game assets with thin etched ink, carefully painted textures and restrained dramatic edge light, realistic material rendering, readable silhouettes. Art must remain clear in a 320px phone battle screen. True transparent background, no floor, fog, panel lines, labels, text, scene, cast shadow or UI. Keep all wings, feet and weapons within their own cell.
 
+## Chapter landscapes
+
+Four original portrait illustrations generated with the built-in ImageGen tool and encoded as WebP complement the four landscape paintings. Their compositions reserve the centre for the existing enemy sprite, with the key landmarks along the sides. The offline cache and portable edition include all eight settings.
+
+- IV · `prison.webp` — gigantic iron chains frame a gilded cathedral prison, with candles and shafts of pale green light.
+- V · `fen.webp` — flooded roots, a lantern-lit shipwreck, glowing flowers and a path through emerald mist.
+- VI · `caldera.webp` — a bronze wheel of penitence, basalt, twin braziers and lava falls above a volcanic chasm.
+- VIII · `throne.webp` — broken Gothic tracery, torn crimson banners, a distant empty throne and suspended fragments over black marble.
+
+`src/scenery.ts` defines framing, lighting and weather for the 32 waves. Weather is drawn behind the monster, separately from the spell and weapon effects in `src/graphics.ts`. Both respect reduced motion.

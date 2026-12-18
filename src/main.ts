@@ -1,3 +1,4 @@
+import { Atmosphere } from './scenery.ts';
 import { compareGear, weaponAdvice } from './camp.ts';
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, emptyProfile, mergeProfile, profileFromRun } from './achievements.ts';
 import { audioActive, audioSettings, backgroundAudio, configureAudio, playSound, setMusic, stopSounds, unlockAudio, preloadMusic } from './audio.ts';
@@ -43,6 +44,7 @@ let unlocked = new Set<string>();
 let history = {other: emptyProfile(), prior: emptyProfile()};
 let recordsDirty = false;
 let effects: Effects | undefined;
+let atmosphere: Atmosphere | undefined;
 let dialogKind = '';
 let gearTab = 'stats';
 let shopTier = 1;
@@ -82,6 +84,8 @@ function mount(name: string, body: string): void {
   else if (name === 'epilogue' || name === 'ending') setMusic('ending');
   else if (name === 'interlude' || name === 'attunement') setMusic('interlude');
   else if (name !== 'arena') setMusic('title');
+  atmosphere?.dispose();
+  atmosphere = undefined;
   effects?.dispose();
   effects = undefined;
   dialogKind = '';
@@ -336,7 +340,7 @@ function startArena(run: Run, isNew = false): void {
   feedback = '';
   if (screen !== 'interlude' && screen !== 'attunement') combatNotices.length = 0;
   mount('arena', `<main class="frame arena" tabindex="-1">
-    <div id="world" class="world" aria-hidden="true"></div>
+    <div id="world" class="world" aria-hidden="true"><canvas id="weather"></canvas></div>
     <header class="battle-head">
       <button class="round" data-action="gear" aria-label="Armory" title="Character and equipment">${icon('bag')}</button>
       <button class="wave-title" data-action="journal" aria-label="Open the Chronicle"><span class="kicker" id="wave-index"></span><strong id="wave-name"></strong><span class="chapter-book">${icon('book')} Chronicle</span></button>
@@ -375,6 +379,7 @@ function startArena(run: Run, isNew = false): void {
     <div id="outcome" hidden></div>
     <div id="chapter-curtain" class="chapter-curtain" hidden></div>
   </main>`);
+  atmosphere = new Atmosphere(find<HTMLCanvasElement>('weather'));
   effects = new Effects(find<HTMLCanvasElement>('fx'), run.hero);
   bindActions();
   displayEncounter();
@@ -412,9 +417,7 @@ function displayEncounter(): void {
   document.querySelector('.arena')?.classList.toggle('chapter-arena',Boolean(foe.chapter));
   if(r.phase==='fight')setMusic(foe.chapter ? r.wave===32?'final':'chapter' : 'battle');
   if(chapterBoss(r.wave) && r.step>=30 && r.step<32)preloadMusic(r.wave===32?'final':'chapter');
-  const arenaIndex = [0, 1, 2, 0, 1, 2, 3, 3][Math.floor((r.wave - 1) / 4)]!;
-  find('world').style.setProperty('--arena-art', `url("${art('arena-' + arenaIndex)}")`);
-  find('world').style.setProperty('--sky', String(((r.wave - 1) % 4) * 17));
+  atmosphere?.enter(r.wave, art);
   find('wave-index').textContent = 'WAVE ' + String(r.wave).padStart(2, '0') + ' / 32';
   find('wave-name').textContent = WAVES[r.wave - 1]![0];
   find('step').textContent = String(r.step).padStart(2, '0');
@@ -517,7 +520,11 @@ function updateHud(): void {
   const phaseNode=find('chapter-phase');phaseNode.hidden=!foe.chapter;
   if(foe.chapter) {
     const stage=enemyStage(r,foe),phase=chapterInfo(r.wave).phases[stage]!;
-    if(phaseNode.dataset.phase!==r.wave+':'+stage){phaseNode.innerHTML=`<span>${phase}</span><div class="chapter-marks" aria-label="Phase ${stage+1} of ${foe.seals.length}">${foe.seals.map((_,i)=>`<i class="${i<stage?'done':i===stage?'now':''}"></i>`).join('')}</div>`;phaseNode.dataset.phase=r.wave+':'+stage;}
+    if(phaseNode.dataset.phase!==r.wave+':'+stage){
+      find('world').style.setProperty('--intensity', String(.18 + .55 * stage / (foe.seals.length - 1)));
+      phaseNode.innerHTML=`<span>${phase}</span><div class="chapter-marks" aria-label="Phase ${stage+1} of ${foe.seals.length}">${foe.seals.map((_,i)=>`<i class="${i<stage?'done':i===stage?'now':''}"></i>`).join('')}</div>`;
+      phaseNode.dataset.phase=r.wave+':'+stage;
+    }
   }
   for(const button of app.querySelectorAll<HTMLElement>('.combat-button'))button.classList.toggle('counter',Boolean(counter && (button.id==='steel'?counter==='steel':button.dataset.id===counter)));
   const seal = r.phase === 'fight' ? activeSeal(r, foe) : undefined;
@@ -693,6 +700,10 @@ function battleEvent(event: BattleEvent): void {
       paceHint = '';
       break;
     case 'block': {
+      if (!reduced.matches) {
+        effects?.add(event.attempt);
+        effects?.add('guard');
+      }
       void playSound('block');
       const seal = event.strike;
       paceHint = seal !== 'steel' && SPELLS[seal].level > current().level ?
@@ -740,7 +751,7 @@ function battleEvent(event: BattleEvent): void {
       save();
       break;
     case 'armed':
-      if (!reduced.matches) effects?.add('seal');
+      if (!reduced.matches) effects?.add('guard');
       break;
     case 'fallen':
       void playSound('fallen');
@@ -1421,6 +1432,7 @@ function frame(now: number): void {
   }
   lastFrame = now;
   if (recordsDirty) notifyAchievements();
+  if (!reduced.matches && battle.run.phase === 'fight') atmosphere?.draw(now);
   effects?.draw(now);
   if (now >= nextHud) {
     updateHud();
