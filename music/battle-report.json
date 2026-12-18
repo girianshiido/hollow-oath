@@ -1,0 +1,86 @@
+[
+  {
+    "title": "Beneath the Briars",
+    "frames": 10240008,
+    "seconds": 213.3335,
+    "audio": {
+      "ogg": {
+        "lufs": -16.3,
+        "truePeak": -4.1,
+        "rangeLU": 3.7,
+        "jump": 0.004902,
+        "spliceRms": 0.12473
+      },
+      "m4a": {
+        "lufs": -16.3,
+        "truePeak": -4.2,
+        "rangeLU": 3.7,
+        "jump": 0.005503,
+        "spliceRms": 0.12446
+      }
+    }
+  },
+  {
+    "title": "The Glass Procession",
+    "frames": 9216000,
+    "seconds": 192.0,
+    "audio": {
+      "ogg": {
+        "lufs": -16.3,
+        "truePeak": -3.9,
+        "rangeLU": 4.2,
+        "jump": 0.000314,
+        "spliceRms": 0.10328
+      },
+      "m4a": {
+        "lufs": -16.3,
+        "truePeak": -3.9,
+        "rangeLU": 4.2,
+        "jump": 0.000728,
+        "spliceRms": 0.10324
+      }
+    }
+  },
+  {
+    "title": "A Hunt in Seven Shadows",
+    "frames": 9924913,
+    "seconds": 206.76902083333334,
+    "audio": {
+      "ogg": {
+        "lufs": -16.3,
+        "truePeak": -4.1,
+        "rangeLU": 3.4,
+        "jump": 0.004631,
+        "spliceRms": 0.10171
+      },
+      "m4a": {
+        "lufs": -16.3,
+        "truePeak": -4.0,
+        "rangeLU": 3.3,
+        "jump": 0.007304,
+        "spliceRms": 0.10173
+      }
+    }
+  },
+  {
+    "title": "No Crown Endures",
+    "frames": 9452298,
+    "seconds": 196.922875,
+    "audio": {
+      "ogg": {
+        "lufs": -16.3,
+        "truePeak": -3.2,
+        "rangeLU": 3.6,
+        "jump": 0.010999,
+        "spliceRms": 0.11342
+      },
+      "m4a": {
+        "lufs": -16.3,
+        "truePeak": -3.3,
+        "rangeLU": 3.6,
+        "jump": 0.001444,
+        "spliceRms": 0.11331
+      }
+    }
+  }
+]

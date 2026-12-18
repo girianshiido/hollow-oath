@@ -1,3 +1,4 @@
+import { arenaMusic } from './score.ts';
 import { Atmosphere } from './scenery.ts';
 import { compareGear, weaponAdvice } from './camp.ts';
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, emptyProfile, mergeProfile, profileFromRun } from './achievements.ts';
@@ -219,7 +220,7 @@ function restoreSceneMusic(): void {
   if (screen === 'interlude' || screen === 'attunement') setMusic('interlude');
   else if (screen === 'epilogue' || screen === 'ending') setMusic('ending');
   else if (screen === 'prologue') setMusic('silent');
-  else if (screen === 'arena' && battle) setMusic(current().phase === 'fallen' ? 'defeat' : current().phase === 'clear' && battle.foe.chapter ? 'interlude' : battle.foe.chapter ? current().wave === 32 ? 'final' : 'chapter' : 'battle');
+  else if (screen === 'arena' && battle) setMusic(arenaMusic(current(), battle.foe.chapter));
   else setMusic('title');
 }
 
@@ -415,7 +416,7 @@ function bindActions(): void {
 function displayEncounter(): void {
   const r = current(), foe = battle!.foe;
   document.querySelector('.arena')?.classList.toggle('chapter-arena',Boolean(foe.chapter));
-  if(r.phase==='fight')setMusic(foe.chapter ? r.wave===32?'final':'chapter' : 'battle');
+  if (r.phase === 'fight') setMusic(arenaMusic(r, foe.chapter));
   if(chapterBoss(r.wave) && r.step>=30 && r.step<32)preloadMusic(r.wave===32?'final':'chapter');
   atmosphere?.enter(r.wave, art);
   find('wave-index').textContent = 'WAVE ' + String(r.wave).padStart(2, '0') + ' / 32';
@@ -565,7 +566,7 @@ function outcome(): void {
     });
     return;
   }
-  setMusic(r.phase === 'fallen' ? 'defeat' : r.phase === 'clear' && battle!.foe.chapter ? 'interlude' : battle!.foe.chapter ? r.wave===32?'final':'chapter' : 'battle');
+  setMusic(arenaMusic(r, battle!.foe.chapter));
   el.hidden = r.phase === 'fight' || r.phase === 'clear';
   el.className = 'outcome';
   if (el.hidden) { el.innerHTML = ''; return; }

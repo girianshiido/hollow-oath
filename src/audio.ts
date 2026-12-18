@@ -1,3 +1,5 @@
+import { fieldMusic } from './score.ts';
+
 const SOUNDS = {
   steel: ['steel-1', 'steel-2', 'steel-3'],
   hurt: ['hurt'],
@@ -17,7 +19,7 @@ const LEVELS: Record<Cue, number> = {
 };
 const MUSIC = {
   title: {file: 'music-title', gain: 0.34},
-  battle: {file: 'music-battle', gain: 0.28},
+  ...fieldMusic,
   chapter: {file:'music-chapter',gain:.31,loopStart:5.714288,loopEnd:74.285744},
   final: {file:'music-final-boss',gain:.31,loopStart:5.454544,loopEnd:70.909072},
   defeat: {file: 'music-defeat', gain: 0.36},
@@ -27,7 +29,8 @@ const MUSIC = {
 type MusicScene = keyof typeof MUSIC;
 let scene: MusicScene | 'silent' = 'title';
 let pendingScene: MusicScene | undefined;
-let music: {scene: MusicScene; source: AudioBufferSourceNode; gain: GainNode} | undefined;
+let fieldBookmark: {scene: MusicScene; offset: number} | undefined;
+let music: {scene: MusicScene; started: number; source: AudioBufferSourceNode; gain: GainNode} | undefined;
 
 const KEY = 'hollow-oath.audio';
 const embedded = (globalThis as typeof globalThis & {HOLLOW_AUDIO?: Record<string, string>}).HOLLOW_AUDIO;
@@ -73,6 +76,14 @@ function load(name: string): Promise<AudioBuffer | undefined> {
     if (!response.ok) throw new Error('Audio unavailable');
     return context!.decodeAudioData(await response.arrayBuffer());
   }
+  // Four uncompressed stereo tracks would occupy over 290 MiB on a phone.
+  // Keep the current cue and one preloaded or recently used music buffer.
+  if (name.startsWith('music-')) {
+    const currentFile = scene === 'silent' ? undefined : MUSIC[scene].file;
+    for (const key of buffers.keys()) {
+      if (key.startsWith('music-') && key !== currentFile) buffers.delete(key);
+    }
+  }
   const ready = (supportsOgg ? decode('ogg').catch(() => decode('m4a')) : decode('m4a'))
     .catch(() => { buffers.delete(name); return undefined; });
   buffers.set(name, ready);
@@ -107,8 +118,17 @@ export async function unlockAudio(): Promise<void> {
 export function setMusic(next: MusicScene | 'silent'): void {
   if (scene === next) return;
   scene = next;
+  if (next === 'title' || next === 'silent' || next === 'ending') fieldBookmark = undefined;
   if (music && context) {
     const at = context.currentTime;
+    if (music.scene in fieldMusic && (next === 'defeat' || next === 'interlude' || next === 'chapter' || next === 'final')) {
+      const {loopStart, loopEnd} = music.source;
+      const elapsed = at - music.started;
+      if (loopEnd > loopStart) {
+        fieldBookmark = {scene: music.scene, offset: elapsed < loopEnd ? elapsed :
+          loopStart + (elapsed - loopStart) % (loopEnd - loopStart)};
+      }
+    }
     music.gain.gain.cancelScheduledValues(at);
     music.gain.gain.setTargetAtTime(0, at, 0.065);
     if (next === 'silent') music.gain.gain.setValueAtTime(0, at);
@@ -136,8 +156,6 @@ async function refreshMusic(): Promise<void> {
   const at = context.currentTime;
   source.buffer = buffer;
   source.loop = true;
-  // The battle master is exactly 192 quarter notes at 150 BPM.
-  if (requested === 'battle') source.loopEnd = Math.min(buffer.duration, 76.8);
   if ('loopStart' in track) {
     source.loopStart=track.loopStart;
     source.loopEnd=Math.min(buffer.duration,track.loopEnd);
@@ -147,8 +165,10 @@ async function refreshMusic(): Promise<void> {
   source.connect(gain);
   gain.connect(musicBus);
   source.onended = () => { source.disconnect(); gain.disconnect(); };
-  music = {scene: requested, source, gain};
-  source.start();
+  const offset = fieldBookmark?.scene === requested ? fieldBookmark.offset : 0;
+  if (requested in fieldMusic) fieldBookmark = undefined;
+  music = {scene: requested, started: at - offset, source, gain};
+  source.start(at, offset);
 }
 
 let revision = 0;
