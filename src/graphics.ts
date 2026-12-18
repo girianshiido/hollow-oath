@@ -115,26 +115,45 @@ function bolt(ctx: Brush, t: number, ice: boolean, incoming: boolean, seeds: num
   ctx.save();
   ctx.rotate(incoming ? -Math.PI / 2 : .86);
   if (!incoming) ctx.translate(.54 * (1 - travel), 0);
-  const tail = .32 * (1 - burst) ** 3 * (incoming ? travel : 1);
+  // Collapse the directional trail into the point of contact. The old
+  // open paths closed across the head, leaving a straight edge in the flash.
+  const trail = Math.max(0, 1 - burst / .18);
+  const tail = .32 * trail * (incoming ? travel : 1);
   if (tail > .005) {
-    const trail = ctx.createLinearGradient(0, 0, tail, 0);
-    trail.addColorStop(0, ice ? '#b9ffff' : '#fff3a1');
-    trail.addColorStop(.36, ice ? '#49baffa0' : '#ff6701ea');
-    trail.addColorStop(1, color + '00');
-    ctx.fillStyle = trail;
+    ctx.save();
+    ctx.globalAlpha *= trail;
     for (let j = -1; j <= 1; j++) {
-      const curve = j * (ice ? .018 : .05 + .025 * Math.sin(t * 19));
-      ctx.beginPath(); ctx.moveTo(0, -.036);
-      ctx.quadraticCurveTo(tail * .4, curve - .025, tail, curve);
-      ctx.quadraticCurveTo(tail * .3, curve + .023, 0, .036); ctx.fill();
+      ctx.save();
+      ctx.rotate(j * (ice ? .085 : .16 + .07 * Math.sin(t * 19)));
+      const length = tail * (j === 0 ? 1 : .76);
+      ctx.translate(length * .44, 0);
+      ctx.scale(length * .56, ice ? .019 : .033);
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      glow.addColorStop(0, ice ? '#9afaffbb' : '#ffae37e0');
+      glow.addColorStop(.52, ice ? '#49baffa0' : '#ff67018a');
+      glow.addColorStop(1, color + '00');
+      ctx.fillStyle = glow;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
     }
+    ctx.restore();
   }
   light(ctx, 0, 0, .095 + burst * .14, color);
-  if (ice && burst < .25) {
+  if (ice && trail > 0) {
+    ctx.save();
+    ctx.globalAlpha *= trail;
+    ctx.scale(trail, trail);
     ctx.fillStyle = '#d7fdff'; ctx.beginPath();
     ctx.moveTo(-.12, 0); ctx.lineTo(.055, -.038); ctx.lineTo(.16, 0); ctx.fill();
     ctx.fillStyle = '#54aaff'; ctx.beginPath();
     ctx.moveTo(-.12, 0); ctx.lineTo(.048, .038); ctx.lineTo(.16, 0); ctx.fill();
+    ctx.restore();
+  }
+  if (burst < .65) {
+    ctx.save();
+    ctx.globalAlpha *= 1 - burst / .65;
+    light(ctx, 0, 0, .048 + .19 * burst, ice ? '#b9ffff' : '#ffcf52');
+    ctx.restore();
   }
   if (!ice) {
     ctx.strokeStyle = '#ffae32'; ctx.lineWidth = .006;
