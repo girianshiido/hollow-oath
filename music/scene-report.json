@@ -1,0 +1,128 @@
+[
+  {
+    "title": "The Iron Litany",
+    "file": "music-chapter",
+    "frames": 4896000,
+    "introFrames": 288000,
+    "parts": 14,
+    "notes": 2415,
+    "sampleRate": 48000,
+    "channels": 2,
+    "audio": {
+      "ogg": {
+        "lufs": -16.2,
+        "truePeak": -2.8,
+        "rangeLU": 6.0,
+        "jump": 0.004143,
+        "spliceRms": 0.09744
+      },
+      "m4a": {
+        "lufs": -16.2,
+        "truePeak": -2.9,
+        "rangeLU": 6.0,
+        "jump": 0.005104,
+        "spliceRms": 0.09763
+      }
+    }
+  },
+  {
+    "title": "The Last Unbinding",
+    "file": "music-final-boss",
+    "frames": 6080005,
+    "introFrames": 320000,
+    "parts": 14,
+    "notes": 3801,
+    "sampleRate": 48000,
+    "channels": 2,
+    "audio": {
+      "ogg": {
+        "lufs": -16.2,
+        "truePeak": -2.9,
+        "rangeLU": 5.5,
+        "jump": 0.006575,
+        "spliceRms": 0.12139
+      },
+      "m4a": {
+        "lufs": -16.2,
+        "truePeak": -2.9,
+        "rangeLU": 5.5,
+        "jump": 0.012775,
+        "spliceRms": 0.12164
+      }
+    }
+  },
+  {
+    "title": "Ink on Still Water",
+    "file": "music-interlude",
+    "frames": 2592000,
+    "introFrames": 0,
+    "parts": 8,
+    "notes": 350,
+    "sampleRate": 48000,
+    "channels": 2,
+    "audio": {
+      "ogg": {
+        "lufs": -19.1,
+        "truePeak": -6.3,
+        "rangeLU": 5.2,
+        "jump": 0.003663,
+        "spliceRms": 0.06279
+      },
+      "m4a": {
+        "lufs": -19.2,
+        "truePeak": -6.3,
+        "rangeLU": 5.2,
+        "jump": 0.003193,
+        "spliceRms": 0.06277
+      }
+    }
+  },
+  {
+    "title": "A Place by the Embers",
+    "file": "music-defeat",
+    "frames": 3388407,
+    "introFrames": null,
+    "parts": 4,
+    "notes": 235,
+    "sampleRate": 48000,
+    "channels": 2,
+    "audio": {
+      "ogg": {
+        "lufs": -19.6,
+        "truePeak": -6.8,
+        "rangeLU": 7.0,
+        "tailPeak": 0.0
+      },
+      "m4a": {
+        "lufs": -19.6,
+        "truePeak": -6.8,
+        "rangeLU": 7.0,
+        "tailPeak": 0.0
+      }
+    }
+  },
+  {
+    "title": "The Bells of Home",
+    "file": "music-ending",
+    "frames": 7022932,
+    "introFrames": null,
+    "parts": 15,
+    "notes": 1408,
+    "sampleRate": 48000,
+    "channels": 2,
+    "audio": {
+      "ogg": {
+        "lufs": -17.5,
+        "truePeak": -3.8,
+        "rangeLU": 8.4,
+        "tailPeak": 0.0
+      },
+      "m4a": {
+        "lufs": -17.5,
+        "truePeak": -3.8,
+        "rangeLU": 8.4,
+        "tailPeak": 0.0
+      }
+    }
+  }
+]

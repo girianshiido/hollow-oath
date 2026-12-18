@@ -43,8 +43,8 @@ test('All four classes can defeat all eight chapter guardians using current-rank
  for(const hero of HERO_IDS)assert.notEqual(chapterTrial(hero,4,'steel').phase,'clear');
 });
 test('The two original chapter scores ship editable MIDI plus Vorbis and AAC audio',()=>{
- for(const [title,file] of [['the-thirty-two-chains','music-chapter'],['a-crown-without-a-king','music-final-boss']]){
-  const midi=readFileSync(new URL('../music/'+title+'.mid',import.meta.url));assert.equal(midi.toString('ascii',0,4),'MThd');assert.equal(midi.readUInt16BE(10),10);
+ for(const [title,file] of [['the-iron-litany','music-chapter'],['the-last-unbinding','music-final-boss']]){
+  const midi=readFileSync(new URL('../music/'+title+'.mid',import.meta.url));assert.equal(midi.toString('ascii',0,4),'MThd');assert.equal(midi.readUInt16BE(10),15);
   const ogg=readFileSync(new URL('../public/audio/'+file+'.ogg',import.meta.url));assert.equal(ogg.toString('ascii',0,4),'OggS');assert.ok(ogg.length>100000);
   const aac=readFileSync(new URL('../public/audio/'+file+'.m4a',import.meta.url));assert.equal(aac.toString('ascii',4,8),'ftyp');
  }

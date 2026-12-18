@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {arenaMusic,fieldMusic} from '../src/score.ts';
+import {arenaMusic,fieldMusic,sceneMusic} from '../src/score.ts';
 import {encounter} from '../src/content.ts';
 
 test('Each pair of chapters has one continuous score, with guardian and camp overrides', () => {
@@ -36,4 +36,32 @@ test('Loop markers match four full rendered scores and their mobile fallback fil
     }
   }
   assert.equal(files.size,4);
+});
+
+test('Guardian fanfares play once, Chronicles loop and resolved cadences fade before restarting', () => {
+  const report = JSON.parse(readFileSync(new URL('../music/scene-report.json', import.meta.url)));
+  assert.equal(report.length, 5);
+  for (const [name, cue] of Object.entries(sceneMusic)) {
+    const data = report.find(row => row.file === cue.file);
+    assert.equal(data.sampleRate, 48000);
+    const slug = data.title.toLowerCase().replaceAll(' ', '-');
+    const midi = readFileSync(new URL('../music/'+slug+'.mid', import.meta.url));
+    assert.equal(midi.readUInt16BE(10), data.parts + 1);
+    for (const ext of ['ogg', 'm4a']) {
+      const file = readFileSync(new URL('../public/audio/'+cue.file+'.'+ext, import.meta.url));
+      assert.ok(file.length > 500000);
+      const measured = data.audio[ext];
+      assert.ok(measured.truePeak < -1);
+      if (['defeat','ending'].includes(name)) {
+        assert.equal(data.introFrames, null);
+        assert.equal(cue.loopStart, undefined);
+        assert.ok(measured.tailPeak < .001);
+      } else {
+        assert.equal(Math.round((cue.loopStart-.5)*48000), data.introFrames);
+        assert.equal(Math.round((cue.loopEnd-.5)*48000), data.frames);
+        assert.equal(cue.loopStart > 5, name !== 'interlude');
+        assert.ok(measured.jump < .06 && measured.spliceRms > .001);
+      }
+    }
+  }
 });

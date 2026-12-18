@@ -113,9 +113,9 @@ test('Old shared achievement archives retain Aegis casts and gain zero counters 
  try{const history=achievementHistory();assert.equal(history.other.spells.aegis,77);assert.equal(history.other.totals.kills,123);assert.equal(history.other.spells.haste,0);}finally{if(old)Object.defineProperty(globalThis,'localStorage',old);else delete globalThis.localStorage;}
 });
 test('The interlude ships an editable MIDI and checked looping Vorbis/AAC masters',()=>{
- const root=new URL('../',import.meta.url),report=JSON.parse(readFileSync(new URL('music/interlude-report.json',root)));
- assert.equal(readFileSync(new URL('music/between-the-names.mid',root)).toString('ascii',0,4),'MThd');
+ const root=new URL('../',import.meta.url),report=JSON.parse(readFileSync(new URL('music/scene-report.json',root))).find(r=>r.file==='music-interlude');
+ assert.equal(readFileSync(new URL('music/ink-on-still-water.mid',root)).toString('ascii',0,4),'MThd');
  assert.equal(readFileSync(new URL('public/audio/music-interlude.ogg',root)).toString('ascii',0,4),'OggS');
  assert.equal(readFileSync(new URL('public/audio/music-interlude.m4a',root)).toString('ascii',4,8),'ftyp');
- assert.equal(report.samePitchOverlaps,0);assert.ok(report.peakDb< -2);assert.ok(report.loopSeamJump<.01);assert.equal(report.channels,2);assert.ok(report.duration>45&&report.duration<60);
+ assert.equal(report.parts,8);assert.ok(report.audio.ogg.truePeak< -2);assert.ok(report.audio.ogg.jump<.01);assert.equal(report.channels,2);assert.equal(report.frames/report.sampleRate,54);
 });

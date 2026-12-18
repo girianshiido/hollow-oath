@@ -7,6 +7,7 @@ import subprocess as sp
 import os,json,sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
+from audio_tools import read, wav, metrics
 from compose_battles import ROOT, OUT, PIECES, arrange, score
 
 font=Path(os.environ.get('HOLLOW_FONT',ROOT.parent/'science-fantasy-jrpg/soundfonts/MuseScore_General_HQ.sf2'))
@@ -38,16 +39,6 @@ balance={
  'plucked':([-4,-4,-3,-5],'highpass=f=90,equalizer=f=3100:t=q:w=1:g=-2'),
  'keys':([-3,-3,-4,-3],'highpass=f=70,equalizer=f=2000:t=q:w=1:g=-1.4'),
  'drums':([-5,-8,-6,-5],'highpass=f=38,equalizer=f=6700:t=q:w=1:g=-2')}
-def read(path,fx='anull'):
-    raw=sp.check_output(['ffmpeg','-loglevel','error','-i',str(path),'-af',fx,'-ar','48000','-f','f32le','-'])
-    return np.frombuffer(raw,'<f4').reshape(-1,2)
-def wav(x,path):
-    sp.run(['ffmpeg','-loglevel','error','-y','-f','f32le','-ar','48000','-ac','2','-i','-','-c:a','pcm_f32le',str(path)],
-           input=x.astype('<f4').tobytes(),check=True)
-def metrics(path):
-    report=sp.run(['ffmpeg','-hide_banner','-nostats','-i',str(path),'-af','ebur128=peak=true','-f','null','-'],
-                  stderr=sp.PIPE,check=True).stderr.decode().split('Summary:')[-1]
-    return [float(report.split(k)[1].split()[0]) for k in ('I:','Peak:','LRA:')]
 def mix(i):
     n=size(i)
     title=PIECES[i][0]
