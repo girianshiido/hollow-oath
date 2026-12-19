@@ -54,7 +54,7 @@ worker?.addEventListener('controllerchange', () => {
 
 function installed(candidate: ServiceWorker): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => finish(new Error('Install timed out')), 60000);
+    const timer = window.setTimeout(() => finish(new Error('Install timed out')), 180000);
     function finish(error?: Error): void {
       clearTimeout(timer);
       candidate.removeEventListener('statechange', changed);

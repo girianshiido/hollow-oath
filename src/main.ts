@@ -1,3 +1,4 @@
+import {Creature, CreatureSheets} from './creature-art.ts';
 import {mountBestiary} from './bestiary-view.ts';
 import { arenaMusic } from './score.ts';
 import { Atmosphere } from './scenery.ts';
@@ -46,6 +47,8 @@ let unlocked = new Set<string>();
 let history = {other: emptyProfile(), prior: emptyProfile()};
 let recordsDirty = false;
 let effects: Effects | undefined;
+let creature: Creature | undefined;
+let sheets: CreatureSheets | undefined;
 let atmosphere: Atmosphere | undefined;
 let dialogKind = '';
 let gearTab = 'stats';
@@ -90,6 +93,8 @@ function mount(name: string, body: string): void {
   atmosphere = undefined;
   effects?.dispose();
   effects = undefined;
+  creature = undefined;
+  sheets = undefined;
   dialogKind = '';
   app.innerHTML = body + '<dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog><div id="toast" class="toast" role="status"></div>';
   const dialog = find<HTMLDialogElement>('sheet');
@@ -380,7 +385,7 @@ function startArena(run: Run, isNew = false): void {
     <div class="battle-art" id="battle-art">
       <div class="sigil" aria-hidden="true">${icon('mark')}</div>
       <div class="ground" aria-hidden="true"></div>
-      <div class="enemy-figure" id="figure"><img id="enemy" alt="" draggable="false"></div>
+      <div class="enemy-figure" id="figure"><canvas id="enemy" class="enemy-image" role="img" width="544" height="544"></canvas></div>
       <canvas id="fx" aria-hidden="true"></canvas><div id="numbers" aria-hidden="true"></div>
     </div>
     <footer class="battle-foot">
@@ -447,14 +452,9 @@ function displayEncounter(): void {
   find('enemy-kind').textContent = foe.boss ? 'WAVE GUARDIAN' : (availableEssence(r, foe) ? 'ESSENCE-BEARER' : foe.seals.length ? 'SEALED FOE' : foe.arcane ? 'ARCANE FOE' : 'ENCOUNTER');
   if (foe.pattern) find('enemy-kind').textContent = (foe.seals.length ? 'SEALED · ' : '') + foe.pattern.toUpperCase();
   find('enemy-kind').classList.toggle('boss', foe.boss);
-  const img = find<HTMLImageElement>('enemy');
-  img.src = art(foe.art);
-  img.alt = foe.name;
-  img.style.setProperty('--hue', foe.hue + 'deg');
-  img.className = 'enemy-image';
-  const figure = find('figure');
-  figure.className = 'enemy-figure ' + (r.foeHp === 0 ? 'slain' : 'entering');
-  if (r.step < 32) new Image().src = art(encounter(r.wave, r.step + 1).art);
+  const next = r.step<32 ? encounter(r.wave,r.step+1) : r.wave<32 ? encounter(r.wave+1,1) : undefined;
+  creature = new Creature(find<HTMLCanvasElement>('enemy'), sheets ??= new CreatureSheets(art), battle!, next?.art);
+  find('figure').className = 'enemy-figure entering';
   if (r.step === 1 && r.wave > 1 && wavePower(r) < 1) {
     combatNotices.push({text: 'Rank ' + r.wave + ' weapon restores full power', seconds: 2.7});
   }
@@ -467,10 +467,10 @@ function chapterEntrance(now:number): void {
   if(chapterKey!==key || node.hidden) {
     chapterKey=key;chapterElapsed=chapterFrame=0;chapterReady=false;
     const chapter=chapterInfo(r.wave);
-    node.innerHTML=`<div class="chapter-halo" aria-hidden="true"></div><img class="chapter-portrait" src="${art(battle!.foe.art)}" alt="${battle!.foe.name}"><div class="chapter-inscription"><p class="kicker">CHAPTER ${r.wave/4} / 8 · ${chapter.title}</p><h2>${battle!.foe.name}</h2><p>${chapter.line}</p><button class="text-action" data-action="chapter-begin">Begin battle ${icon('next')}</button></div>`;
+    node.innerHTML=`<div class="chapter-halo" aria-hidden="true"></div><canvas class="chapter-portrait" role="img" aria-label="${battle!.foe.name}" width="544" height="544"></canvas><div class="chapter-inscription"><p class="kicker">CHAPTER ${r.wave/4} / 8 · ${chapter.title}</p><h2>${battle!.foe.name}</h2><p>${chapter.line}</p><button class="text-action" data-action="chapter-begin">Begin battle ${icon('next')}</button></div>`;
     node.hidden=false;
-    const image=node.querySelector<HTMLImageElement>('img')!;
-    void image.decode().catch(()=>{}).then(()=>{if(node.isConnected && chapterKey===key)chapterReady=true;});
+    const portrait=node.querySelector('canvas')!;
+    void creature!.portrait(portrait).then(()=>{if(portrait.isConnected && chapterKey===key)chapterReady=true;});
   }
   if(!chapterReady){chapterFrame=0;return;}
   if(chapterFrame)chapterElapsed+=Math.min(.25,(now-chapterFrame)/1000);
@@ -577,9 +577,7 @@ function updateHud(): void {
 function outcome(): void {
   const r = current(), el = find('outcome');
   if (r.phase === 'victory') {
-    queueMicrotask(() => {
-      if (screen === 'arena' && battle?.run === r) { save(); beginStory(r, true); }
-    });
+    // The animation clock finishes the last defeat before the epilogue.
     return;
   }
   setMusic(arenaMusic(r, battle!.foe.chapter));
@@ -622,7 +620,7 @@ function renderCamp(): void {
   find('outcome').innerHTML = `<div class="outcome-card" role="region" aria-label="Recovery camp">
     <p class="kicker">WAVE ${r.wave} · ENCOUNTER ${r.step} / 32</p>
     <h2>${r.retreated ? 'Back at Camp' : 'Oath Unbroken'}</h2>
-    <div class="camp-foe"><img src="${art(foe.art)}" alt="" style="filter:hue-rotate(${foe.hue}deg)">
+    <div class="camp-foe"><canvas id="camp-portrait" width="160" height="160" aria-hidden="true" style="filter:hue-rotate(${foe.hue}deg)"></canvas>
       <div><strong>${foe.name}</strong><span>${cause}</span></div></div>
     <p class="camp-kept">XP, gold, Essence and gear kept</p>
     <div class="camp-advice">${campAdvice(r)}</div>
@@ -634,6 +632,7 @@ function renderCamp(): void {
     <div class="camp-exit"><button class="text-action" data-action="achievements">Achievements</button>
     <button class="text-action" data-action="exit">Return to Title</button></div>
   </div>`;
+  void creature?.portrait(find<HTMLCanvasElement>('camp-portrait'));
 }
 
 function reportAction(message: string): void {
@@ -658,15 +657,9 @@ function pop(text: string, color: string, position = ''): void {
   find('numbers').append(node);
   window.setTimeout(() => node.remove(), 800);
 }
-function animate(name: string): void {
-  if (reduced.matches) return;
-  const figure = find('figure');
-  figure.classList.remove('hit', 'lunging', 'slain', 'entering');
-  void figure.offsetWidth;
-  figure.classList.add(name);
-}
 function battleEvent(event: BattleEvent): void {
   dirty = recordsDirty = true;
+  creature?.clock.react(event);
   switch (event.type) {
     case 'hit':
       if (!reduced.matches) effects?.add(event.strike);
@@ -678,7 +671,6 @@ function battleEvent(event: BattleEvent): void {
       void playSound(event.strike);
       pop('−' + fmt(event.damage) + (event.affinity === 'weak' ? '!' : ''), strikeColor(event.strike));
       if (event.affinity === 'resisted') pop('RESISTED', '#d2c9bb', 'seal-float');
-      animate('hit');
       break;
     case 'intent':
       break;
@@ -708,7 +700,6 @@ function battleEvent(event: BattleEvent): void {
       if (effectsTaken.length) pop(effectsTaken.join(' · '), '#9fe6c0', 'seal-float');
       if (!reduced.matches && !event.arcane) effects?.add('hurt');
       pop('−' + fmt(event.damage) + ' HP', event.arcane ? '#e6adff' : '#ff9584', 'player-damage');
-      animate('lunging');
       break;
     case 'seal':
       void playSound('seal');
@@ -752,7 +743,6 @@ function battleEvent(event: BattleEvent): void {
     case 'kill':
       if (current().interlude !== null) app.querySelector('.arena')?.classList.add('chapter-concluding');
       if (current().phase === 'victory') history = achievementHistory(current().runId);
-      animate('slain');
       paceHint = '';
       if (event.essence || event.loot || battle?.foe.boss) void playSound('reward');
       if (event.loot) combatNotices.push({text: 'Relic found · ' + gearName(event.loot, current().hero), seconds: 3.3});
@@ -1430,7 +1420,21 @@ window.addEventListener('pagehide', () => { if (battle) save(); });
 function frame(now: number): void {
   requestAnimationFrame(frame);
   if (screen !== 'arena' || !battle || dialogKind || document.hidden) { lastFrame = chapterFrame = 0; return; }
+  const dt=lastFrame?Math.max(0,Math.min(now-lastFrame,150)):0;
+  if (battle.run.phase!=='fallen') creature?.clock.advance(dt);
+  if (battle.run.phase==='victory') {
+    lastFrame=now;
+    creature?.draw(battle,reduced.matches);
+    effects?.draw(now);
+    if (!creature || creature.clock.finished || reduced.matches) {
+      save();
+      beginStory(battle.run,true);
+    }
+    return;
+  }
   if (battle.run.interlude !== null) {
+    lastFrame=now;
+    creature?.draw(battle,reduced.matches);
     if (!interludeAt) interludeAt = now + 850;
     effects?.draw(now);
     if (now >= interludeAt) showInterlude();
@@ -1451,6 +1455,7 @@ function frame(now: number): void {
     if (battle.run.journey.pending !== null) {lastFrame=0; roadView(); return;}
   }
   lastFrame = now;
+  creature?.draw(battle,reduced.matches);
   if (recordsDirty) notifyAchievements();
   if (!reduced.matches && battle.run.phase === 'fight') atmosphere?.draw(now);
   effects?.draw(now);
@@ -1462,6 +1467,6 @@ function frame(now: number): void {
 }
 installGameGestures();
 const rehearsal = new URLSearchParams(location.search).get('sprite-test');
-if(rehearsal==='bestiary'){screen='rehearsal';void mountBestiary(app,art);}
+if(rehearsal==='bestiary'||rehearsal==='all'){screen='rehearsal';void mountBestiary(app,art,rehearsal==='all');}
 else if(rehearsal==='pikeman')void mountSpriteTest(app);
 else {title();requestAnimationFrame(frame);}

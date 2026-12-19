@@ -4,14 +4,16 @@ import {Effects, showPlayerHeal, strikeColor} from './graphics.ts';
 import {icon} from './icons.ts';
 import {playSound, setMusic, stopSounds, unlockAudio} from './audio.ts';
 import {Atmosphere} from './scenery.ts';
-import {frameFor, POSES, PoseClock, previewBattle, SUBJECTS, type Pose} from './bestiary.ts';
+import {CreatureSheets, movement, paintCell} from './creature-art.ts';
+import {roster, POSES, PoseClock, previewBattle, SUBJECTS, type Pose} from './bestiary.ts';
 
 const actions = ['steel', ...CORE_SPELL_IDS] as const;
 const button = (cmd:string, label:string, symbol:string) =>
   `<button class="round" data-demo="${cmd}" aria-label="${label}">${icon(symbol)}</button>`;
 
-/** An isolated, four-fight loop. No campaign or profile is opened here. */
-export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>string) {
+/** An isolated, practice loop. No campaign or profile is opened here. */
+export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>string,full=false) {
+  const subjects=full?roster():SUBJECTS;
   document.title = 'Hollow Oath · The Living Bestiary';
   const get = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -51,22 +53,24 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
   </main>
   <dialog class="sheet" id="demo-menu" aria-labelledby="demo-heading"><div class="sheet-inner">
     <header><div><p class="kicker">Practice wave</p><h2 id="demo-heading">The Living Bestiary</h2></div>${button('close','Close','close')}</header>
-    <p class="sheet-foot">Choose a creature to restart its fight. Your HP and MP refill between encounters. The four fights repeat without affecting your saves or achievements.</p>
+    <p class="sheet-foot">Choose a creature to restart its fight. Your HP and MP refill between encounters. All ${subjects.length} fights repeat without affecting your saves or achievements.</p>
+    <a class="text-action" href="?sprite-test=${full?'bestiary':'all'}">${full?'Original four fights':'Browse all 64 creatures'}</a>
     <div class="options-list" id="demo-list"></div>
-    <p class="sheet-foot">Pause to inspect each pose. Original shows the current campaign artwork. Switch FX off for a clear view of the animation.</p>
+    <p class="sheet-foot">Pause to inspect each pose. Original shows the original single illustration. Switch FX off for a clear view of the animation.</p>
     <button class="text-action" data-demo="exit">Return to title</button>
   </div></dialog>`;
   const root = app.querySelector('main')!;
   const toggle = (id:string) => app.querySelector<HTMLButtonElement>(`[data-demo="${id}"]`)!;
-  const canvas = get<HTMLCanvasElement>('demo-sprite'), brush = canvas.getContext('2d')!;
+  const canvas = get<HTMLCanvasElement>('demo-sprite');
   const stage = get('demo-stage'), caption = get('demo-caption'), dialog = get<HTMLDialogElement>('demo-menu');
   const numbers = get('demo-numbers'), stills = get('demo-stills'), toolbar = get('demo-actions');
   const fx = new Effects(get<HTMLCanvasElement>('demo-fx'),'vanguard');
   const sky = new Atmosphere(get<HTMLCanvasElement>('weather'));
-  const all = SUBJECTS.map(s => encounter(1,s.step));
-  get('demo-list').innerHTML = all.map((foe,i)=>`<button class="secondary wide" data-demo="jump" data-index="${i}">${foe.name} ${icon('next')}</button>`).join('');
-  const images = new Map<string,HTMLImageElement>();
-  let index=0, subject:typeof SUBJECTS[number]=SUBJECTS[0], clock=new PoseClock();
+  const all = subjects.map(s => encounter(s.wave,s.step));
+  get('demo-list').innerHTML = all.map((foe,i)=>`<button class="secondary wide" data-demo="jump" data-index="${i}">${i+1} · ${foe.name} ${icon('next')}</button>`).join('');
+  const sheets=new CreatureSheets(art);
+  let images=new Map<string,HTMLImageElement>(), request=0;
+  let index=0, subject=subjects[0]!, clock=new PoseClock();
   let battle=previewBattle(subject, event);
   let slow=false, original=false, effects=true, ready=false, paused=false;
   let weatherTime=0, manual:Pose|null=null, last=0, raf=0, drawn='', hudAt=-100, shown='';
@@ -107,52 +111,42 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     stills.hidden=!paused||original;
     toolbar.hidden=paused&&!original;
   }
-  function select(next:number){
-    index=(next+SUBJECTS.length)%SUBJECTS.length;
-    subject=SUBJECTS[index]!;
+  async function select(next:number){
+    const token=++request;
+    ready=false;
+    index=(next+subjects.length)%subjects.length;
+    caption.textContent='Loading illustrations…';
+    const frames=await sheets.prepare(all[index]!.art,all[(index+1)%all.length]!.art,true);
+    if(request!==token)return;
+    images=frames;
+    ready=true;
+    subject=subjects[index]!;
     clock=new PoseClock();
     battle=previewBattle(subject,event);
     clearEffects();
     last=0; drawn=''; shown=''; hudAt=-100; manual=null; paused=false;
     playbackControls();
     const foe=battle.foe;
-    get('demo-count').textContent=(foe.boss?'Boss':'Encounter')+' · 0'+(index+1)+' / 04';
+    get('demo-count').textContent=(foe.boss?'Boss':'Encounter')+' · '+String(index+1).padStart(2,'0')+' / '+String(subjects.length).padStart(2,'0');
     get('demo-name').textContent=foe.name;
     canvas.setAttribute('aria-label',foe.name);
     sky.enter(subject.sky,art);
     setMusic(foe.boss?'chapter':'battle');
-    stills.innerHTML=POSES.slice(0,foe.boss?7:6).map((p,n)=>`<button data-demo="pose" data-pose="${p}" title="${p}" aria-label="${p}">${n+1}</button>`).join('');
+    stills.innerHTML=POSES.slice(0,foe.boss?(foe.art==='boss-1'?7:8):6).map((p,n)=>`<button data-demo="pose" data-pose="${p}" title="${p}" aria-label="${p}">${n+1}</button>`).join('');
     render();
   }
   function paint(pose:Pose){
     const key=original?'Original':pose;
     if(drawn===key)return;
     drawn=key;
-    canvas.dataset.pose=key;
-    brush.clearRect(0,0,544,544);
-    if(original){
-      const img=images.get(battle.foe.art)!;
-      const scale=480/Math.max(img.width,img.height);
-      brush.drawImage(img,272-img.width*scale/2,272-img.height*scale/2,img.width*scale,img.height*scale);
-    }else{
-      const f=frameFor(subject,pose);
-      brush.drawImage(images.get(f.sheet)!,f.x,f.y,512,512,16+f.dx,16+f.dy,512,512);
-    }
+    paintCell(canvas,images,battle.foe.art,key);
   }
   function render(){
     const {foe,run,player}=battle;
     const pose=manual??clock.pose(battle);
     paint(pose);
-    const strike=clock.time-clock.attackAt;
-    const recoil=clock.time-clock.hurtAt;
-    const motion=!manual&&!reduced.matches;
-    const advance=motion&&strike<290?Math.sin(Math.PI*strike/290):0;
-    const flinch=motion&&recoil>=0&&recoil<205?Math.sin(Math.PI*recoil/205):0;
-    const floating=motion&&subject.step===12?Math.sin(clock.time/510)*1.2:0;
-    const breathe=original&&motion?Math.sin(clock.time/1300)*.8:0;
-    canvas.style.transform=`translateY(${floating+breathe+advance*.85-flinch*.6}%) scale(${1+advance*.034})`;
+    movement(canvas,foe.art,clock,!manual&&!reduced.matches,original);
     canvas.style.opacity=String(manual?1:clock.opacity);
-    canvas.style.setProperty('--flash',String(1+flinch*.45));
     if(pose!==shown||clock.time-hudAt>=60||!last){
       hudAt=clock.time; shown=pose;
       for(const k of ['hp','mp'] as const){
@@ -160,7 +154,7 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
         get('demo-'+k+'-text').textContent=Math.floor(run[k])+' / '+player[k];
       }
       get('demo-life').style.width=(100*run.foeHp/foe.hp)+'%';
-      const desc=pose==='Invocation'?'Invocation':pose==='Fallen'?'Defeated':pose==='Windup'?'Preparing':pose==='Attack'?(subject.step===12?'Casting':'Attacking'):pose==='Recoil'?'Hit':'At rest';
+      const desc=pose==='Weakened'?'Weakened':pose==='Invocation'?'Invocation':pose==='Fallen'?'Defeated':pose==='Windup'?'Preparing':pose==='Attack'?(foe.arcane?'Casting':'Attacking'):pose==='Recoil'?'Hit':'At rest';
       const label=original?'Original artwork':manual?'Pose '+(POSES.indexOf(manual)+1)+' · '+manual:paused?'Paused · '+pose:desc;
       if(caption.textContent!==label)caption.textContent=label;
       for(const b of toolbar.querySelectorAll<HTMLButtonElement>('[data-spell]')){
@@ -210,22 +204,10 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
   const observer=new ResizeObserver(fit);
   observer.observe(stage);fit();
   root.focus();
-  try{
-    await Promise.all([...SUBJECTS.map(s=>s.sheet),'demo-fallen',...all.map(f=>f.art)].map(async key=>{
-      const image=new Image();
-      image.src=art(key);
-      await image.decode();
-      images.set(key,image);
-    }));
-  }catch{
-    caption.textContent='Artwork unavailable. Reload to try again.';
-    return;
-  }
-  ready=true;
-  select(0);
+  await select(0);
   function frame(now:number){
     raf=requestAnimationFrame(frame);
-    if(paused||dialog.open||document.hidden){last=0;return;}
+    if(!ready||paused||dialog.open||document.hidden){last=0;return;}
     const ms=last?Math.min(125,now-last)*(slow?.5:1):0;
     last=now;
     clock.advance(ms);

@@ -80,8 +80,24 @@ Four original portrait illustrations generated with the built-in ImageGen tool a
 
 `src/scenery.ts` defines framing, lighting and weather for the 32 waves. Weather is drawn behind the monster, separately from the spell and weapon effects in `src/graphics.ts`. Both respect reduced motion.
 
-## The Living Bestiary
+## Original four-creature showcase
 
-The isolated preview uses four transparent 1536 × 1024 WebP sheets. Each row has three 512-pixel cells. Top row contains rest, breath and windup. Bottom row contains attack, recoil and defeat, except for the stag whose last cell shows its invocation. The stag's defeat uses a separate 512-square file. The reference sprites (foe-1, foe-2, foe-12, boss-1) remain available for the Original toggle and unchanged in campaign play.
+The isolated preview uses four transparent 1536 × 1024 WebP sheets. Each row has three 512-pixel cells. Top row contains rest, breath and windup. Bottom row contains attack, recoil and defeat, except for the stag whose last cell shows its invocation. The stag's defeat uses a separate 512-square file. The reference sprites (foe-1, foe-2, foe-12, boss-1) remain available for the Original toggle in the showcase.
 
 The sheets were drawn as groups of poses from their corresponding reference, with consistent perspective and grounded feet. Mossfang crouches and pounces. The pikeman lifts his weapon to the viewer's left and finishes the chop low on the right. The wraith draws back its lantern before presenting it toward the player. The stag keeps a rooted base while its branches, hands and lanterns move. Its fallen pose shows the head bowed and the lanterns extinguished. Frame anchors and animation timing live in src/bestiary.ts.
+
+## The Living Bestiary
+
+All 64 enemies have original illustrated poses derived from their own Hollow Oath designs. The first four approved sheets keep their calibrated 512 px cells and the stag's separate fallen image. The other 60 transparent PNG sheets were drawn with image generation, separated at transparent gutters, aligned at a shared scale within each sheet and encoded as WebP. The original single portraits are available for comparison and as a fallback.
+
+| Files | Layout | Top row | Bottom row |
+|---|---|---|---|
+| motion-foe-*, motion-newcomer-* | 3 × 2, 416 px cells | Rest, breath, windup | Strike, recoil, fallen |
+| motion-boss-* | 4 × 2, 448 px cells | Rest, breath, windup, strike | Recoil, invocation, weakened, fallen |
+| demo-mossfang, demo-pikeman, demo-wraith | 3 × 2, 512 px cells | Rest, breath, windup | Strike, recoil, fallen |
+| demo-crown | 3 × 2, 512 px cells | Rest, breath, windup | Strike, recoil, invocation |
+| demo-fallen | Single 512 px cell | The Root-Crowned, fallen | |
+
+The renderer uses a 544 px square frame, with 16 px of clearance. The combat clock holds the attack through contact and delays recoil for travelling projectiles. Death fits the existing encounter breaks. The gallery uses a longer fade for inspection. Each new encounter discards the previous pose clock. Only the current and next creature are retained by the decoder cache. Chapter and camp portraits reuse the same resting frame.
+
+Inspect a replacement in the full gallery at `?sprite-test=all` and run `node --test tests/bestiary.test.mjs` to check cell bounds, event timing and campaign coverage.
