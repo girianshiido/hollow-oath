@@ -1,4 +1,5 @@
-import { HEROES, HERO_IDS, SPELL_IDS, WAVE_COUNT, type HeroId, type SpellId } from './content.ts';
+import {roadPosition} from './journey.ts';
+import { ENCOUNTER_COUNT, HEROES, HERO_IDS, SPELL_IDS, WAVE_COUNT, type HeroId, type SpellId } from './content.ts';
 import type { Run } from './engine.ts';
 
 export const CHRONICLE_COUNTERS = [
@@ -31,7 +32,7 @@ export function newChronicle(activeSeconds: number | null = 0): Chronicle {
 
 export const TOTAL_KEYS = ['kills', 'deaths', 'hits', 'steelHits', 'seals', 'weakHits',
   'cleanWaves', 'immuneHits', 'essence', 'relics', 'gear'] as const;
-export const BEST_KEYS = ['streak', 'cleanStreak', 'waves', 'level', 'mastery',
+export const BEST_KEYS = ['streak', 'cleanStreak', 'waves', 'furthest', 'level', 'mastery',
   'gearFree', 'spellFree', 'nearDeath'] as const;
 export interface AchievementProfile {
   totals: Record<typeof TOTAL_KEYS[number], number>;
@@ -43,10 +44,19 @@ export interface AchievementProfile {
 export function emptyProfile(): AchievementProfile {
   return {
     totals: {kills:0, deaths:0, hits:0, steelHits:0, seals:0, weakHits:0, cleanWaves:0, immuneHits:0, essence:0, relics:0, gear:0},
-    best: {streak:0, cleanStreak:0, waves:0, level:0, mastery:0, gearFree:0, spellFree:0, nearDeath:0},
+    best: {streak:0, cleanStreak:0, waves:0, furthest:0, level:0, mastery:0, gearFree:0, spellFree:0, nearDeath:0},
     spells: newChronicle().spellUses, victories: [], fastest: null
   };
 }
+// Encounters form a fixed prefix of the campaign. Replaying a wave cannot
+// uncover a later enemy, even when the cumulative kill count exceeds 1,024.
+export function furthestEncounter(run:Run) {
+  const position=(run.wave-1)*ENCOUNTER_COUNT+run.step;
+  if(run.furthest===0 && position===1 && !run.kills && !run.deaths)return 0; // prologue
+  return Math.max(position,run.furthest??0,...run.essenceClaims,
+    ...run.journey.choices.map(c=>roadPosition(run,c.slot)));
+}
+
 export function profileFromRun(run: Run): AchievementProfile {
   const c = run.chronicle;
   const relics = run.inventory.filter(item => item.relic).length;
@@ -57,6 +67,7 @@ export function profileFromRun(run: Run): AchievementProfile {
       essence: run.essenceClaims.reduce((sum, id) => sum + (id % 32 === 0 ? 3 : 1), 0)
     },
     best: {
+      furthest:furthestEncounter(run),
       streak: c.bestStreak, cleanStreak: c.bestCleanStreak,
       waves: c.finished ? WAVE_COUNT : run.wave - (run.phase === 'clear' ? 0 : 1), level: run.level,
       mastery: Math.max(1, c.legacyMastery ?? 0, ...Object.values(run.spellRanks)), gearFree: Number(c.clearedGearFree),

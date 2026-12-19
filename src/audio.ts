@@ -22,9 +22,13 @@ const MUSIC = {
   ...fieldMusic,
   ...sceneMusic
 } as const;
-type MusicScene = keyof typeof MUSIC;
+export type MusicScene = keyof typeof MUSIC;
 let scene: MusicScene | 'silent' = 'title';
 let pendingScene: MusicScene | undefined;
+let requestedOffset = 0;
+let advanceTrack: (()=>void)|undefined;
+
+let failedScene: MusicScene | undefined;
 let fieldBookmark: {scene: MusicScene; offset: number} | undefined;
 let music: {scene: MusicScene; started: number; source: AudioBufferSourceNode; gain: GainNode} | undefined;
 
@@ -114,13 +118,45 @@ export async function unlockAudio(): Promise<void> {
   } catch { /* The game remains playable when audio is unavailable. */ }
 }
 
-export function setMusic(next: MusicScene | 'silent'): void {
-  if (scene === next) return;
+// In playlist mode let Web Audio end the source at the authored loop point.
+// Disable the old callback on every explicit stop (pause, seek, navigation).
+export function playlistMode(advance?:()=>void) {
+  advanceTrack=advance;
+  if(!music || !context)return;
+  const {source,started}=music;
+  if(advance && source.loop) {
+    const {offset}=musicPosition();
+    const end=source.loopEnd||source.buffer!.duration;
+    source.loop=false;
+    // A looping track may have wrapped many times before switching modes.
+    music.started=context.currentTime-offset;
+    source.stop(music.started+end);
+  } else if(!advance && !source.loop){
+    // A scheduled stop cannot be cancelled. Replace the source at its playhead.
+    setMusic(music.scene,context.currentTime-started);
+  }
+}
+
+// The player and campaign share the same decoder, loop points and volume.
+export function musicPosition() {
+  if(!music || !context)return {offset:requestedOffset,duration:0,failed:failedScene===scene};
+  const {source,started}=music;
+  const duration=source.loopEnd||source.buffer!.duration;
+  const seconds=context.currentTime-started;
+  const offset=seconds<duration?seconds:source.loopStart+(seconds-source.loopStart)%(duration-source.loopStart);
+  return {offset,duration,failed:false};
+}
+
+export function setMusic(next: MusicScene | 'silent',offset?:number): void {
+  if (scene === next && offset===undefined) return;
+  failedScene=undefined;
+  requestedOffset=offset??0;
   scene = next;
+  if(offset!==undefined)fieldBookmark=undefined;
   if (next === 'title' || next === 'silent' || next === 'ending') fieldBookmark = undefined;
   if (music && context) {
     const at = context.currentTime;
-    if (music.scene in fieldMusic && (next === 'defeat' || next === 'interlude' || next === 'chapter' || next === 'final')) {
+    if (offset===undefined && music.scene in fieldMusic && (next === 'defeat' || next === 'interlude' || next === 'chapter' || next === 'final')) {
       const {loopStart, loopEnd} = music.source;
       const elapsed = at - music.started;
       if (loopEnd > loopStart) {
@@ -131,7 +167,8 @@ export function setMusic(next: MusicScene | 'silent'): void {
     music.gain.gain.cancelScheduledValues(at);
     music.gain.gain.setTargetAtTime(0, at, 0.065);
     if (next === 'silent') music.gain.gain.setValueAtTime(0, at);
-    music.source.stop(next === 'silent' ? at : at + 0.30);
+    const immediate=next==='silent'||offset!==undefined;
+    music.source.stop(immediate ? at : at + 0.30);
     music = undefined;
   }
   void refreshMusic();
@@ -148,13 +185,14 @@ async function refreshMusic(): Promise<void> {
   const track = MUSIC[requested];
   const buffer = await load(track.file);
   if (pendingScene === requested) pendingScene = undefined;
+  if(!buffer && requested===scene)failedScene=requested;
   if (!buffer || !context || !musicBus || !settings.musicVolume || !audioActive() || document.hidden ||
       requested !== scene || music?.scene === requested) return;
   const source = context.createBufferSource();
   const gain = context.createGain();
   const at = context.currentTime;
   source.buffer = buffer;
-  source.loop = true;
+  source.loop = !advanceTrack;
   if ('loopStart' in track) {
     source.loopStart=track.loopStart;
     source.loopEnd=Math.min(buffer.duration,track.loopEnd);
@@ -163,11 +201,22 @@ async function refreshMusic(): Promise<void> {
   gain.gain.linearRampToValueAtTime(track.gain, at + 0.24);
   source.connect(gain);
   gain.connect(musicBus);
-  source.onended = () => { source.disconnect(); gain.disconnect(); };
-  const offset = fieldBookmark?.scene === requested ? fieldBookmark.offset : 0;
+  source.onended = () => {
+    source.disconnect();
+    gain.disconnect();
+    if(music?.source===source && advanceTrack){
+      music=undefined;
+      advanceTrack();
+    }
+  };
+  const offset = fieldBookmark?.scene === requested ? fieldBookmark.offset :
+    Math.min(requestedOffset,(source.loopEnd||buffer.duration)-.01);
+  failedScene=undefined;
+  requestedOffset=0;
   if (requested in fieldMusic) fieldBookmark = undefined;
   music = {scene: requested, started: at - offset, source, gain};
   source.start(at, offset);
+  if(advanceTrack && source.loopEnd)source.stop(at+source.loopEnd-offset);
 }
 
 let revision = 0;

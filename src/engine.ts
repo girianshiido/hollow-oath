@@ -10,6 +10,7 @@ import {
 export type Phase = 'fight' | 'fallen' | 'clear' | 'victory';
 export interface Run {
   runId: string;
+  furthest?: number;
   name: string;
   journalRead: number;
   journey: Journey;

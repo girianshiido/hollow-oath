@@ -30,6 +30,12 @@ Hollow Oath is a single-player illustrated dark-fantasy RPG. The interface, guid
 
 The Achievements page on the title screen and in Options shares progress across all adventures on this device. Totals accumulate across files and records keep their best result. Deleting a save keeps its achievements. Timed challenges require a new game and count active combat, transitions and failed attempts. Menus and defeat screens pause the timer. Existing saves credit milestones supported by their saved data.
 
+**Bestiary** on the title screen collects the creatures encountered across all saves on this device. The first sighting unlocks an entry, even on a lost fight. Filter the list by monsters or bosses and open a card to replay the encounter, inspect poses or cycle through its discovered colours. Practice does not affect progression. The game keeps the furthest position reached by each adventure across retries, backups and deletion. For older files it can reconstruct the route through the saved encounter, any later recorded Essence claims and roadside choices, and completed waves from archived achievements. Earlier attempts with no surviving record cannot always be reconstructed.
+
+**Jukebox** on the title screen plays all ten original tracks in sequence. Tap a title, skip, pause, seek or repeat the current track at its original loop points. Music volume is shared with the game. The sound effects volume is independent. Leaving the jukebox returns to the title theme.
+
+### Standalone art previews
+
 [The Living Bestiary](https://girianshiido.github.io/hollow-oath/?sprite-test=all) shows all 32 creatures and 32 bosses in a separate practice loop. Use the arrows or open the top-right menu to jump to a fight. Pause to inspect each pose, choose ½ speed for slow motion, Original to compare the previous illustration, or FX to hide effects and damage numbers. The [four-fight showcase](https://girianshiido.github.io/hollow-oath/?sprite-test=bestiary) is still available. Both previews use a temporary level-12 Vanguard with fresh HP and MP for each encounter. Neither writes saves or achievements.
 
 All 1,024 campaign encounters use the same illustrations and combat clock as the gallery. The campaign keeps its own enemy stats, palettes, timers, immunities and phase rules. System reduced motion keeps a static resting pose during combat.

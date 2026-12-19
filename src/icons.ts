@@ -1,4 +1,10 @@
 const paths: Record<string, string> = {
+  music:'<path d="M8 17V6l12-3v11M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/>',
+  play:'<path fill="currentColor" d="M6 4l13 8-13 8z"/>',
+  pause:'<path stroke-width="4" d="M8 5v14M16 5v14"/>',
+  previous:'<path d="M5 5v14m14-14L9 12l10 7z"/>',
+  skip:'<path d="M19 5v14M5 5l10 7-10 7z"/>',
+  repeat:'<path d="M4 13V9a3 3 0 0 1 3-3h12l-3-3m3 3-3 3M20 11v4a3 3 0 0 1-3 3H5l3 3m-3-3 3-3"/>',
   mark:'<path d="M12 2v20M2 12h20M12 4l2.2 5.8L20 12l-5.8 2.2L12 20l-2.2-5.8L4 12l5.8-2.2Z"/><circle cx="12" cy="12" r="8"/>',
   steel:'<path d="m14.5 14.5 5.3-5.3 1.1-6.1-6.1 1.1-5.3 5.3m-2 1 6 6m-4.7-3.3-5.1 5.1a1.4 1.4 0 0 0 2 2l5.1-5.1M10 10l4 4"/>',
   book:'<path d="M12 5.5c-3-2.6-6-2.6-9-1V19c3-1.6 6-1.6 9 1 3-2.6 6-2.6 9-1V4.5c-3-1.6-6-1.6-9 1V20M6 8.5l3 .5m-3 3 3 .5m6-3.5 3-.5m-3 4 3-.5"/>',

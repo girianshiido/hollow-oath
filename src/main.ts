@@ -1,3 +1,6 @@
+import {discoveries} from './discoveries.ts';
+import {showCollection} from './collection.ts';
+import {showJukebox} from './jukebox.ts';
 import {Creature, CreatureSheets} from './creature-art.ts';
 import {mountBestiary} from './bestiary-view.ts';
 import { arenaMusic } from './score.ts';
@@ -41,6 +44,7 @@ const symbol = (text: string) => '<span aria-hidden="true">' + text + '</span>';
 let hero: HeroId = 'vanguard';
 let slot = '';
 let createSlot = false;
+let leaveExtra:(()=>void)|undefined;
 let screen = 'title';
 let battle: Battle | undefined;
 let unlocked = new Set<string>();
@@ -82,6 +86,8 @@ const spellIcon = (id: SpellId) => icon(id === 'aegis' ? 'shield' : id);
 const current = (): Run => battle!.run;
 
 function mount(name: string, body: string): void {
+  leaveExtra?.();
+  leaveExtra=undefined;
   stopSounds();
   const changingScreen = screen !== name;
   screen = name;
@@ -145,6 +151,10 @@ function title(): void {
       <div class="title-actions">
         <button class="primary" data-action="new">New Game ${icon('next')}</button>
         <button class="secondary" data-action="load">Load Game ${symbol('◇')}</button>
+        <nav class="title-extras" aria-label="Collection">
+          <button class="secondary" data-action="bestiary">${icon('book')} Bestiary</button>
+          <button class="secondary" data-action="jukebox">${icon('music')} Jukebox</button>
+        </nav>
         <button class="secondary" data-action="install"><span>Install game</span>${icon('install')}</button>
       </div>
     </div>
@@ -160,6 +170,24 @@ function title(): void {
   renderUpdates();
   renderInstall();
   startTitleSound();
+}
+
+function openBestiary():void {
+  const best=achievementHistory().other.best;
+  const entries=discoveries(Math.max(best.furthest,best.waves*32));
+  function browse(filter='all',focus=''){
+    mount('collection','<main class="frame library" tabindex="-1"></main>');
+    showCollection(app.querySelector('main')!,art,entries,filter,focus,(index,category)=>{
+      const list=entries.filter(e=>category==='all'||e.boss===(category==='boss'));
+      const original=document.title;
+      screen='inspection';
+      void mountBestiary(app,art,false,{list,index,exit:key=>{
+        document.title=original;
+        browse(category,key);
+      }});
+    });
+  }
+  browse();
 }
 
 function startTitleSound(): void {
@@ -349,6 +377,7 @@ function advanceStory(): void {
 function startArena(run: Run, isNew = false): void {
   chapterKey='';chapterElapsed=chapterFrame=0;chapterReady=false;interludeAt=0;
   createSlot = isNew;
+  if(run.furthest===0)run.furthest=1;
   battle = new Battle(run, battleEvent);
   history = achievementHistory(run.runId);
   const profile = currentProfile();
@@ -1172,7 +1201,7 @@ function importSave(): void {
 function confirmDelete(id: string): void {
   const data = readSlot(id);
   const name = data ? escapeHtml(data.run.name) + ' · Wave ' + data.run.wave : 'Unreadable save';
-  openDialog('delete', 'Delete this save?', `<p class="guide">${name}. This removes the playable save from this device. Its achievements remain in the shared record.</p>
+  openDialog('delete', 'Delete this save?', `<p class="guide">${name}. This removes the playable save from this device. Your achievements and bestiary entries will stay on this device.</p>
     <button class="secondary wide" data-action="delete-confirm" data-id="${id}">Delete save</button>
     <button class="text-action" data-action="close" autofocus>Keep save</button>
     <p class="update-status" id="delete-status" role="status"></p>`, 'THE ARCHIVE');
@@ -1188,6 +1217,7 @@ app.addEventListener('submit', event => {
   }
   if (dialogKind === 'name') {
     const run = newRun(hero, name);
+    run.furthest=0; // No creature has appeared during the prologue.
     slot = run.runId;
     createSlot = true;
     battle = new Battle(run, battleEvent);
@@ -1271,13 +1301,18 @@ app.addEventListener('click', event => {
     case 'install': void installGame(); break;
     case 'title': title(); break;
     case 'title-sound': void toggleTitleSound(); break;
+    case 'bestiary': openBestiary(); break;
+    case 'jukebox':
+      mount('jukebox','<main class="frame library jukebox" tabindex="-1"></main>');
+      leaveExtra=showJukebox(app.querySelector('main')!,art);
+      break;
     case 'new': heroScreen(); break;
     case 'load': slotScreen(); break;
     case 'delete-slot': confirmDelete(id!); break;
     case 'delete-confirm':
       if (deleteSlot(id!)) {
         slotScreen();
-        toast('Save deleted. Achievements kept.');
+        toast('Save deleted. Achievements and discoveries kept.');
       } else find('delete-status').textContent = 'This device could not preserve your achievements. The save is still here.';
       break;
     case 'load-slot': {
@@ -1398,6 +1433,7 @@ app.addEventListener('click', event => {
 window.addEventListener('keydown', event => {
   if (event.repeat || dialogKind || event.altKey || event.ctrlKey || event.metaKey) return;
   if (screen === 'title' && !audioActive() && !(event.target instanceof HTMLButtonElement)) startTitleSound();
+  if ((screen==='collection'||screen==='jukebox') && event.key==='Escape') {title();return;}
   if (screen !== 'arena') return;
   void unlockAudio();
   if (event.key === '1') mode('steel');

@@ -1,4 +1,4 @@
-import { BEST_KEYS, CHRONICLE_COUNTERS, emptyProfile, mergeProfile, newChronicle, profileFromRun, TOTAL_KEYS, type AchievementProfile } from './achievements.ts';
+import { furthestEncounter, BEST_KEYS, CHRONICLE_COUNTERS, emptyProfile, mergeProfile, newChronicle, profileFromRun, TOTAL_KEYS, type AchievementProfile } from './achievements.ts';
 import { encounter, ENCOUNTER_COUNT, GEAR_SLOTS, gearId, HEROES, HERO_IDS, MAX_SPELL_RANK, ENEMY_MOVES, aegisProtection, normalizeCharacterName, SPELL_IDS, SPELLS, SUPPORT_IDS, isSupport, enchantmentEffect, WAVE_COUNT, xpGoal } from './content.ts';
 import { knownRank, stats, type Run } from './engine.ts';
 import {newJourney, validJourney} from './journey.ts';
@@ -201,6 +201,7 @@ export function decode(text: string): Save | null {
     if ((r.phase === 'clear' || r.phase === 'victory') &&
       (r.foeHp !== 0 || r.step !== 32 || (r.phase === 'victory') !== (r.wave === WAVE_COUNT))) return null;
     if (r.phase === 'fight' && r.foeHp === 0 && (r.wait === 0 || r.step === 32)) return null;
+    if(r.furthest!==undefined && !numeric(r.furthest,0,r.wave*ENCOUNTER_COUNT,true))return null;
     return data;
   } catch {
     return null;
@@ -229,6 +230,12 @@ export function listSlots(): {id: string; data: Save | null}[] {
 function readHistory(id: string): AchievementProfile | null {
   try {
     const p = JSON.parse(localStorage.getItem(HISTORY + id) ?? 'null') as AchievementProfile | null;
+    if(p?.best) {
+      if(!numeric(p.best.waves,0,WAVE_COUNT,true))return null;
+      // Archives written before the bestiary only prove completed waves.
+      if(p.best.furthest===undefined)p.best.furthest=p.best.waves*ENCOUNTER_COUNT;
+      if(!numeric(p.best.furthest,0,WAVE_COUNT*ENCOUNTER_COUNT,true))return null;
+    }
     if (p?.spells && p.spells.verdict === undefined) p.spells.verdict = 0;
     if (p?.spells) for (const id of ['haste', 'surge', 'fury'] as const) if (p.spells[id] === undefined) p.spells[id] = 0;
     const count = (value: unknown) => numeric(value, 0, Number.MAX_SAFE_INTEGER, true);
@@ -273,6 +280,7 @@ export function achievementHistory(activeId?: string): {other: AchievementProfil
 export function writeSlot(id: string, run: Run, allowCreate = true): boolean {
   try {
     if (!allowCreate && localStorage.getItem(PREFIX + id) === null) return false;
+    run.furthest=furthestEncounter(run);
     localStorage.setItem(PREFIX + id, serialize(run));
     archive(run);
     return true;

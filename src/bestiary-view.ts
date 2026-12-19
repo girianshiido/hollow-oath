@@ -1,3 +1,4 @@
+import type {Discovery} from './discoveries.ts';
 import {CORE_SPELL_IDS, SPELLS, spellCost, encounter} from './content.ts';
 import {type BattleEvent} from './engine.ts';
 import {Effects, showPlayerHeal, strikeColor} from './graphics.ts';
@@ -11,18 +12,23 @@ const actions = ['steel', ...CORE_SPELL_IDS] as const;
 const button = (cmd:string, label:string, symbol:string) =>
   `<button class="round" data-demo="${cmd}" aria-label="${label}">${icon(symbol)}</button>`;
 
-/** An isolated, practice loop. No campaign or profile is opened here. */
-export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>string,full=false) {
-  const subjects=full?roster():SUBJECTS;
+interface Collection {list:Discovery[]; index:number; exit:(key:string)=>void}
+
+/** Isolated practice with either the developer showcase or a list of discoveries. */
+export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>string,full=false,collection?:Collection) {
+  const subjects=collection?.list.map(e=>e.forms[0]!) ?? (full?roster():SUBJECTS);
+  const lifecycle=new AbortController();
+  const {signal}=lifecycle;
   document.title = 'Hollow Oath · The Living Bestiary';
   const get = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   app.innerHTML = `<main class="frame arena bestiary" tabindex="-1">
     <div class="world"><canvas id="weather" aria-hidden="true"></canvas></div>
-    <header class="battle-head">${button('exit','Return to title','back')}
-      <div class="wave-title"><span class="kicker">Hollow Oath · Preview</span><strong>The Living Bestiary</strong></div>
+    <header class="battle-head">${button('exit',collection?'Back to bestiary':'Return to title','back')}
+      <div class="wave-title"><span class="kicker">${collection?'Field notes':'Hollow Oath · Preview'}</span><strong>The Living Bestiary</strong></div>
       ${button('options','Preview options','dots')}</header>
-    <section class="vitals">
+    ${collection?`<div class="variant-bar"><span id="demo-region"></span><button data-demo="variant" hidden></button></div>`:''}
+    <section class="vitals" ${collection?'hidden':''}>
       <div class="identity"><span>Vanguard · LV 12</span><span>Practice wave</span></div>
       ${['hp','mp'].map(key=>`<div class="meter-row"><span>${key.toUpperCase()}</span><div class="meter ${key}"><i id="demo-${key}"></i></div><b id="demo-${key}-text"></b></div>`).join('')}
     </section>
@@ -53,11 +59,11 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
   </main>
   <dialog class="sheet" id="demo-menu" aria-labelledby="demo-heading"><div class="sheet-inner">
     <header><div><p class="kicker">Practice wave</p><h2 id="demo-heading">The Living Bestiary</h2></div>${button('close','Close','close')}</header>
-    <p class="sheet-foot">Choose a creature to restart its fight. Your HP and MP refill between encounters. All ${subjects.length} fights repeat without affecting your saves or achievements.</p>
-    <a class="text-action" href="?sprite-test=${full?'bestiary':'all'}">${full?'Original four fights':'Browse all 64 creatures'}</a>
+    <p class="sheet-foot">${collection?'Choose a discovery to replay its fight. Switch variants above the name.':'Choose a creature to restart its fight. Your HP and MP refill between encounters.'} Practice leaves your saves and achievements unchanged.</p>
+    ${collection?'':`<a class="text-action" href="?sprite-test=${full?'bestiary':'all'}">${full?'Original four fights':'Browse all 64 creatures'}</a>`}
     <div class="options-list" id="demo-list"></div>
     <p class="sheet-foot">Pause to inspect each pose. Original shows the original single illustration. Switch FX off for a clear view of the animation.</p>
-    <button class="text-action" data-demo="exit">Return to title</button>
+    <button class="text-action" data-demo="exit">${collection?'Back to bestiary':'Return to title'}</button>
   </div></dialog>`;
   const root = app.querySelector('main')!;
   const toggle = (id:string) => app.querySelector<HTMLButtonElement>(`[data-demo="${id}"]`)!;
@@ -70,7 +76,7 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
   get('demo-list').innerHTML = all.map((foe,i)=>`<button class="secondary wide" data-demo="jump" data-index="${i}">${i+1} · ${foe.name} ${icon('next')}</button>`).join('');
   const sheets=new CreatureSheets(art);
   let images=new Map<string,HTMLImageElement>(), request=0;
-  let index=0, subject=subjects[0]!, clock=new PoseClock();
+  let variant=0, index=0, subject=subjects[0]!, clock=new PoseClock();
   let battle=previewBattle(subject, event);
   let slow=false, original=false, effects=true, ready=false, paused=false;
   let weatherTime=0, manual:Pose|null=null, last=0, raf=0, drawn='', hudAt=-100, shown='';
@@ -98,7 +104,8 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
       if(effects)pop('−'+e.damage+' HP',spell?'#e6adff':'#ff9584','player-damage');
     }else if(e.type==='heal'){
       void playSound('heal');
-      showPlayerHeal(get('demo-hp'),String(e.amount),paint);
+      if(collection && effects)pop('+'+e.amount+' HP','#9effc1','player-damage');
+      else showPlayerHeal(get('demo-hp'),String(e.amount),paint);
     }
   }
   function clearEffects(){
@@ -111,16 +118,23 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     stills.hidden=!paused||original;
     toolbar.hidden=paused&&!original;
   }
-  async function select(next:number){
+  async function select(next:number,form=0){
     const token=++request;
     ready=false;
     index=(next+subjects.length)%subjects.length;
     caption.textContent='Loading illustrations…';
     const frames=await sheets.prepare(all[index]!.art,all[(index+1)%all.length]!.art,true);
-    if(request!==token)return;
+    if(request!==token||signal.aborted)return;
     images=frames;
     ready=true;
-    subject=subjects[index]!;
+    const forms=collection?.list[index]?.forms;
+    variant=forms?form%forms.length:0;
+    subject=forms?.[variant]??subjects[index]!;
+    if(forms){
+      get('demo-region').textContent='Wave '+subject.wave+' · Encounter '+subject.step;
+      toggle('variant').hidden=forms.length<2;
+      toggle('variant').textContent='Variant '+(variant+1)+' / '+forms.length+' ›';
+    }
     clock=new PoseClock();
     battle=previewBattle(subject,event);
     clearEffects();
@@ -130,8 +144,9 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     get('demo-count').textContent=(foe.boss?'Boss':'Encounter')+' · '+String(index+1).padStart(2,'0')+' / '+String(subjects.length).padStart(2,'0');
     get('demo-name').textContent=foe.name;
     canvas.setAttribute('aria-label',foe.name);
+    canvas.style.setProperty('--hue',(collection?foe.hue:0)+'deg');
     sky.enter(subject.sky,art);
-    setMusic(foe.boss?'chapter':'battle');
+    setMusic(collection?'title':foe.boss?'chapter':'battle');
     stills.innerHTML=POSES.slice(0,foe.boss?(foe.art==='boss-1'?7:8):6).map((p,n)=>`<button data-demo="pose" data-pose="${p}" title="${p}" aria-label="${p}">${n+1}</button>`).join('');
     render();
   }
@@ -164,21 +179,32 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     if(paused)for(const b of stills.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.pose===pose));
   }
   function close(){dialog.close(); last=0;}
-  app.addEventListener('click',e=>{
-    const b=(e.target as Element).closest<HTMLButtonElement>('[data-demo]');
-    if(!b)return;
-    if(b.dataset.demo==='exit'){
+  function leave(){
+    if(!collection){
       const url=new URL(location.href);
       url.searchParams.delete('sprite-test');
       location.assign(url.href);
       return;
     }
+    lifecycle.abort();
+    cancelAnimationFrame(raf);
+    observer.disconnect();
+    sky.dispose();
+    fx.dispose();
+    stopSounds();
+    collection.exit(all[index]!.art);
+  }
+  app.addEventListener('click',e=>{
+    const b=(e.target as Element).closest<HTMLButtonElement>('[data-demo]');
+    if(!b)return;
+    if(b.dataset.demo==='exit'){leave();return;}
     if(!ready)return;
     void unlockAudio();
     switch(b.dataset.demo){
       case 'options':stopSounds();dialog.showModal();return;
       case 'close':close();break;
       case 'jump':close();select(Number(b.dataset.index));return;
+      case 'variant':select(index,variant+1);return;
       case 'previous':select(index-1);return;
       case 'next':select(index+1);return;
       case 'pause':paused=!paused;manual=null;if(paused){stopSounds();clearEffects();}break;
@@ -196,7 +222,10 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     last=0;
     playbackControls();
     render();
-  });
+  },{signal});
+  window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!dialog.open)leave();
+  },{signal});
   const fit=()=>{
     const size=Math.min(stage.clientWidth,stage.clientHeight);
     canvas.style.width=canvas.style.height=size+'px';
@@ -204,7 +233,8 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
   const observer=new ResizeObserver(fit);
   observer.observe(stage);fit();
   root.focus();
-  await select(0);
+  await select(collection?.index??0);
+  if(signal.aborted)return;
   function frame(now:number){
     raf=requestAnimationFrame(frame);
     if(!ready||paused||dialog.open||document.hidden){last=0;return;}
@@ -212,15 +242,15 @@ export async function mountBestiary(app:HTMLDivElement, art:(name:string)=>strin
     last=now;
     clock.advance(ms);
     if(!Number.isFinite(clock.deathAt))battle.tick(ms/1000);
-    if(clock.finished){select(index+1);return;}
+    if(clock.finished){if(collection)select(index,variant);else select(index+1);return;}
     weatherTime+=ms;
     if(!reduced.matches)sky.draw(weatherTime);
     fx.draw(clock.time);
     render();
   }
   dialog.addEventListener('close',()=>{last=0;});
-  document.addEventListener('visibilitychange',()=>{last=0;});
-  window.addEventListener('pagehide',()=>{cancelAnimationFrame(raf);stopSounds();});
-  window.addEventListener('pageshow',e=>{if(e.persisted){last=0;raf=requestAnimationFrame(frame);}});
+  document.addEventListener('visibilitychange',()=>{last=0;},{signal});
+  window.addEventListener('pagehide',()=>{cancelAnimationFrame(raf);stopSounds();},{signal});
+  window.addEventListener('pageshow',e=>{if(e.persisted){last=0;raf=requestAnimationFrame(frame);}},{signal});
   raf=requestAnimationFrame(frame);
 }
